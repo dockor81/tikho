@@ -116,7 +116,7 @@ final class Admin
         if (isset($notices[$done])) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($notices[$done]) . '</p></div>';
         }
-        echo '<p style="max-width:760px">Считает визиты, просмотры и обращения у всех посетителей — без cookie и идентификаторов, поэтому без баннера согласия. '
+        echo '<p style="max-width:760px">Считает визиты, просмотры и обращения без cookie и идентификаторов и не зависит от баннера согласия. '
             . 'Не сохраняет IP-адрес, строку браузера и содержимое форм; время — с точностью до часа.</p>';
 
         self::renderMode($s);
