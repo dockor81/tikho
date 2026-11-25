@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Тестовая страница</title>
+  <script>window.tikho=window.tikho||function(){(tikho.q=tikho.q||[]).push(arguments)}</script>
+  <script>tikho('early_call', 'до загрузки')</script>
+  <script src="/tikho.js" data-endpoint="/in" data-ignore=".credits" data-thanks="/spasibo" defer></script>
+  <style>main { min-height: 4000px; } a, button { display: block; margin: 8px; }</style>
+</head>
+<body>
+  <main>
+    <a id="phone" href="tel:+7 (900) 000-12-34">Позвонить</a>
+    <a id="mail" href="mailto:hello@example.org">Написать</a>
+    <a id="tg" href="https://t.me/example_chat">Telegram</a>
+    <a id="wa" href="https://wa.me/79000001234">WhatsApp</a>
+    <a id="file" href="/files/%D0%BF%D1%80%D0%B0%D0%B9%D1%81.pdf">Прайс</a>
+    <a id="plain" href="/about">О нас</a>
+    <button id="custom" data-tikho-event="callback" data-tikho-value="шапка"><span id="custom-inner">Перезвоните мне</span></button>
+    <form id="request"><input name="phone"><button id="send">Отправить</button></form>
+    <form id="search" role="search"><input type="search" name="q"><button id="find">Найти</button></form>
+    <form id="hidden-form" data-tikho-ignore><button id="send-ignored">Отправить</button></form>
+  </main>
+  <footer class="credits"><a id="tg-footer" href="https://t.me/studio">Сделано в студии</a></footer>
+  <script>
+    // Тестовая страница никуда не уходит по ссылкам и формам.
+    document.addEventListener('click', function (e) { if (e.target.closest('a')) e.preventDefault(); });
+    document.addEventListener('submit', function (e) { e.preventDefault(); });
+  </script>
+</body>
+</html>

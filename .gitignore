@@ -1,0 +1,14 @@
+# Базы и настройки с ключами — только на сервере, не в репозитории
+*.sqlite
+*.sqlite-*
+*.db
+.env
+config.local.php
+
+# Служебное
+__pycache__/
+*.pyc
+node_modules/
+vendor/
+build/
+.DS_Store

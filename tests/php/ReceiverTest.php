@@ -1,0 +1,244 @@
+<?php
+declare(strict_types=1);
+
+use Tikho\Config;
+use Tikho\PdoStore;
+use Tikho\Receiver;
+use Tikho\Report;
+use Tikho\Store;
+
+use function Tikho\Tests\body;
+use function Tikho\Tests\config;
+use function Tikho\Tests\moment;
+use function Tikho\Tests\ok;
+use function Tikho\Tests\same;
+use function Tikho\Tests\stores;
+
+use const Tikho\Tests\CHROME_WINDOWS;
+use const Tikho\Tests\SAFARI_IPHONE;
+
+/** Сумма учёта приёма по ключам за весь день. */
+function intakeOf(Store $store): array
+{
+    $out = [];
+    foreach ($store->intake(moment(0, 0), moment(23, 59)) as $row) {
+        $out[$row['k']] = ($out[$row['k']] ?? 0) + $row['n'];
+    }
+    ksort($out);
+    return $out;
+}
+
+function hitsOf(Store $store, bool $withTest = false): array
+{
+    return $store->hits(moment(0, 0), moment(23, 59), $withTest);
+}
+
+/** Хранилище, которое всегда падает при записи событий. */
+final class BrokenStore implements Store
+{
+    public array $intake = [];
+
+    public function install(): void
+    {
+    }
+
+    public function addHits(array $rows): void
+    {
+        throw new RuntimeException('база недоступна');
+    }
+
+    public function addIntake(int $hour, array $counts): void
+    {
+        foreach ($counts as $k => $n) {
+            $this->intake[$k] = ($this->intake[$k] ?? 0) + $n;
+        }
+    }
+
+    public function intakeCount(int $hour, string $key): int
+    {
+        return 0;
+    }
+
+    public function hits(int $from, int $to, bool $withTest): array
+    {
+        return [];
+    }
+
+    public function intake(int $from, int $to): array
+    {
+        return [];
+    }
+
+    public function purge(int $before): int
+    {
+        return 0;
+    }
+}
+
+return [
+    'просмотр записывается без IP и строки браузера, время округляется до часа' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $receiver = new Receiver(config(), $store);
+            $status = $receiver->handle(
+                body(['p' => '/price', 'r' => 'yandex.ru', 'u' => ['yandex', 'cpc', 'zima', '', ''], 'e' => [['view'], ['s25']]]),
+                SAFARI_IPHONE,
+                'https://example.org',
+                moment()
+            );
+            same(204, $status, $driver);
+            $hits = hitsOf($store);
+            same(2, count($hits), $driver);
+            $view = $hits[1]['ev'] === 'view' ? $hits[1] : $hits[0];
+            same(moment(12, 0) - 56, $view['hr'], "$driver: начало часа");
+            same('/price', $view['page']);
+            same('ad', $view['ch']);
+            same('yandex.ru', $view['src']);
+            same('yandex', $view['us']);
+            same('zima', $view['uc']);
+            same('mobile', $view['dev']);
+            same('ios', $view['os']);
+            same('safari', $view['br']);
+            same(0, $view['test']);
+            same(1, $view['n']);
+            foreach ($view as $value) {
+                ok(strpos((string) $value, 'Mozilla') === false, 'строка браузера не сохраняется');
+            }
+            same(['ev' => 2, 'in' => 1, 'ok' => 1, 'via_b' => 1], intakeOf($store), $driver);
+        }
+    },
+
+    'одинаковые события в один час складываются в одну строку' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $receiver = new Receiver(config(), $store);
+            for ($i = 0; $i < 3; $i++) {
+                $receiver->handle(body(['p' => '/', 'e' => [['view']]]), CHROME_WINDOWS, '', moment(12, 10 + $i));
+            }
+            $receiver->handle(body(['p' => '/', 'e' => [['view'], ['view']]]), CHROME_WINDOWS, '', moment(12, 50));
+            $receiver->handle(body(['p' => '/', 'e' => [['view']]]), CHROME_WINDOWS, '', moment(13, 5));
+            $hits = hitsOf($store);
+            same(2, count($hits), "$driver: две строки — два часа");
+            same(5, $hits[0]['n'], "$driver: пять просмотров в 12:00");
+            same(1, $hits[1]['n'], "$driver: один в 13:00");
+            same('direct', $hits[0]['ch']);
+        }
+    },
+
+    'роботы, автоматические браузеры и мусор попадают только в учёт приёма' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $receiver = new Receiver(config(), $store);
+            $t = moment();
+            same(204, $receiver->handle(body(['e' => [['view']]]), 'Mozilla/5.0 (compatible; YandexRenderResourcesBot/1.0)', '', $t));
+            same(204, $receiver->handle(body(['wd' => 1, 'p' => '/kontakty']), CHROME_WINDOWS, '', $t));
+            same(400, $receiver->handle('', CHROME_WINDOWS, '', $t));
+            same(400, $receiver->handle(str_repeat('x', 20000), CHROME_WINDOWS, '', $t));
+            same(400, $receiver->handle('{не json', CHROME_WINDOWS, '', $t));
+            same(400, $receiver->handle(body(['e' => [['view']]]), '', '', $t));
+            same(400, $receiver->handle(body(['e' => [['Bad-Name']]]), CHROME_WINDOWS, '', $t));
+            same([], hitsOf($store), "$driver: ничего не записано");
+            same([
+                'body' => 2, 'bot:yandexrenderresourcesbot' => 1, 'in' => 7, 'json' => 1, 'noev' => 1,
+                'ua0' => 1, 'wd' => 1, 'wdp:/kontakty' => 1,
+            ], intakeOf($store), $driver);
+        }
+    },
+
+    'режимы: выключен, проверка, для всех' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $t = moment();
+            $off = new Receiver(config(['mode' => 'off']), $store);
+            same(204, $off->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', $t));
+
+            $test = new Receiver(config(['mode' => 'test']), $store);
+            same(403, $test->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', $t), 'без ключа');
+            same(403, $test->handle(body(['k' => 'ne-tot', 'e' => [['view']]]), CHROME_WINDOWS, '', $t), 'чужой ключ');
+            same(204, $test->handle(body(['k' => 'proverka', 'e' => [['view']]]), CHROME_WINDOWS, '', $t), 'верный ключ');
+
+            $on = new Receiver(config(['mode' => 'on']), $store);
+            same(204, $on->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', $t));
+            same(204, $on->handle(body(['k' => 'proverka', 'e' => [['view']]]), CHROME_WINDOWS, '', $t));
+
+            $all = hitsOf($store, true);
+            same(2, count($all), $driver);
+            $byTest = [];
+            foreach ($all as $row) {
+                $byTest[$row['test']] = $row['n'];
+            }
+            ksort($byTest);
+            same([0 => 1, 1 => 2], $byTest, "$driver: проверочные записи помечены test=1");
+            same(1, count(hitsOf($store, false)), "$driver: в обычной выгрузке проверочных нет");
+            same(['ev' => 3, 'in' => 6, 'notest' => 2, 'off' => 1, 'ok' => 3, 'via_b' => 3], intakeOf($store), $driver);
+        }
+    },
+
+    'чужие сайты отсекаются, если задан список своих' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $receiver = new Receiver(config(['allowed_hosts' => ['example.org']]), $store);
+            $t = moment();
+            same(204, $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, 'https://www.example.org', $t));
+            same(403, $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, 'https://other.example', $t));
+            same(204, $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', $t), 'без заголовка Origin пропускаем');
+            same(['ev' => 2, 'in' => 3, 'ok' => 2, 'origin' => 1, 'via_b' => 2], intakeOf($store), $driver);
+        }
+    },
+
+    'лимит событий и запасной способ отправки' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $receiver = new Receiver(config(['max_events' => 3]), $store);
+            same(204, $receiver->handle(body(['m' => 'f', 'e' => array_fill(0, 5, ['s25'])]), CHROME_WINDOWS, '', moment()));
+            same(3, hitsOf($store)[0]['n'], $driver);
+            same(['cap' => 1, 'ev' => 3, 'in' => 1, 'ok' => 1, 'via_f' => 1], intakeOf($store), $driver);
+        }
+    },
+
+    'лимит событий в час на сайт' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $receiver = new Receiver(config(['max_per_hour' => 3]), $store);
+            same(204, $receiver->handle(body(['e' => [['view'], ['s25']]]), CHROME_WINDOWS, '', moment(12, 10)));
+            same(429, $receiver->handle(body(['e' => [['view'], ['s25']]]), CHROME_WINDOWS, '', moment(12, 20)), "$driver: 2 + 2 > 3");
+            same(204, $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', moment(12, 30)), "$driver: 2 + 1 = 3");
+            same(204, $receiver->handle(body(['e' => [['view'], ['s25']]]), CHROME_WINDOWS, '', moment(13, 5)), "$driver: новый час");
+            $limited = 0;
+            foreach ($store->intake(moment(0, 0), moment(23, 59)) as $row) {
+                $limited += $row['k'] === 'limit' ? $row['n'] : 0;
+            }
+            same(1, $limited, $driver);
+        }
+    },
+
+    'ошибка базы видна в учёте приёма' => function (): void {
+        $store = new BrokenStore();
+        $receiver = new Receiver(config(), $store);
+        same(500, $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', moment()));
+        same(['in' => 1, 'dberr' => 1], $store->intake);
+    },
+
+    'очистка удаляет данные старше срока хранения' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $receiver = new Receiver(config(['retention_days' => 2]), $store);
+            $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', moment(10, 0, 22));
+            $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', moment(10, 0, 24));
+            $removed = $receiver->cleanup(moment(12, 0, 25));
+            same(5, $removed, "$driver: за 22-е — строка событий и четыре строки учёта приёма (in, ok, ev, via_b)");
+            same(1, count($store->hits(moment(0, 0, 1), moment(0, 0, 30), true)), $driver);
+        }
+    },
+
+    'выгрузка: время в часовом поясе из настроек' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $config = config(['timezone' => 'Asia/Yekaterinburg']);
+            (new Receiver($config, $store))->handle(body(['p' => '/', 'e' => [['view'], ['phone', '4567']]]), CHROME_WINDOWS, '', moment(23, 30, 24));
+            $report = new Report($config, $store);
+            $export = $report->export(moment(0, 0, 24), moment(0, 0, 26));
+            same('Asia/Yekaterinburg', $export['timezone']);
+            same('2026-11-25 04:00', $export['hits'][0]['hour'], "$driver: 23:00 UTC = 04:00 по Екатеринбургу");
+            ok(!isset($export['hits'][0]['hr']), 'секунды Unix в выгрузке не нужны');
+            same('2026-11-25 04:00', $export['intake'][0]['hour']);
+
+            $summary = $report->summary(moment(0, 0, 24), moment(0, 0, 26));
+            ksort($summary['events']);
+            same(['phone' => 1, 'view' => 1], $summary['events'], $driver);
+            same(['direct' => 1], $summary['views_by_channel']);
+            same(1, $summary['intake']['ok']);
+        }
+    },
+];

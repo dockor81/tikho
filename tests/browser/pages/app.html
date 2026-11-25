@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Тестовое приложение</title>
+  <script src="/tikho.js" data-endpoint="/in" data-forms="none" defer></script>
+</head>
+<body>
+  <nav><a id="go-catalog" href="/app/catalog">Каталог</a></nav>
+  <form id="request"><button id="send">Отправить</button></form>
+  <script>
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest('a');
+      if (!a) return;
+      e.preventDefault();
+      history.pushState({}, '', a.getAttribute('href'));
+    });
+    document.addEventListener('submit', function (e) { e.preventDefault(); });
+  </script>
+</body>
+</html>
