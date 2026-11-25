@@ -3,8 +3,9 @@ declare(strict_types=1);
 
 namespace Tikho\WordPress;
 
-use Tikho\Batch;
+use Tikho\Channel;
 use Tikho\Config;
+use Tikho\Report;
 
 defined('ABSPATH') || exit;
 
@@ -21,21 +22,6 @@ final class Admin
         Config::MODE_TEST => ['Проверка по ссылке', 'скрипт работает только у того, кто открыл сайт по проверочной ссылке; такие данные помечаются как проверочные и в отчёты не попадают'],
         Config::MODE_ON => ['Включён для всех посетителей', 'обычный режим работы'],
     ];
-
-    private const CHANNELS = [
-        'ad' => 'Реклама',
-        'search' => 'Поиск',
-        'ai' => 'ИИ-ассистенты',
-        'social' => 'Соцсети и мессенджеры',
-        'email' => 'Рассылки и почта',
-        'ref' => 'Переходы с сайтов',
-        'direct' => 'Прямые заходы',
-        'other' => 'Другие метки',
-        'internal' => 'Источник неизвестен',
-    ];
-
-    /** Обращения: что считается целевым действием посетителя. */
-    private const LEADS = ['form', 'phone', 'messenger', 'email'];
 
     public static function boot(): void
     {
@@ -170,90 +156,38 @@ final class Admin
 
     private static function renderNumbers(Config $config): void
     {
-        $timezone = new \DateTimeZone($config->timezone());
-        $start = (new \DateTimeImmutable('today', $timezone))->modify('-13 days');
-        $from = $start->getTimestamp();
-        $to = time() + HOUR_IN_SECONDS;
-        $day = static function (int $hour) use ($timezone): string {
-            return (new \DateTimeImmutable('@' . $hour))->setTimezone($timezone)->format('Y-m-d');
-        };
         try {
-            $store = Plugin::store();
-            $byHour = $store->sum($from, $to, false, ['hr', 'ev', 'val']);
-            $byChannel = $store->sum($from, $to, false, ['ev', 'val', 'ch']);
-            $intake = $store->intake($from, $to);
+            $data = (new Report($config, Plugin::store()))->dashboard(14, time());
         } catch (\Throwable $e) {
             echo '<div class="notice notice-error"><p>Не удалось прочитать данные: ' . esc_html($e->getMessage()) . '</p></div>';
             return;
         }
-
-        $columns = [
-            'visits' => 'Визиты', 'view' => 'Просмотры', 'form' => 'Заявки', 'phone' => 'Звонки',
-            'messenger' => 'Мессенджеры', 'email' => 'Почта', 'download' => 'Скачивания', 'custom' => 'Свои события',
-        ];
-        $days = [];
-        for ($d = $start; $d->getTimestamp() < $to; $d = $d->modify('+1 day')) {
-            $days[$d->format('Y-m-d')] = array_fill_keys(array_keys($columns), 0);
-        }
-        foreach ($byHour as $row) {
-            $key = $day((int) $row['hr']);
-            if (!isset($days[$key])) {
-                continue;
-            }
-            $ev = (string) $row['ev'];
-            $column = isset($columns[$ev]) ? $ev : (in_array($ev, Batch::BUILT_IN, true) ? null : 'custom');
-            if ($column !== null) {
-                $days[$key][$column] += (int) $row['n'];
-            }
-            if ($ev === 'view' && $row['val'] === 'entry') {
-                $days[$key]['visits'] += (int) $row['n'];
-            }
-        }
+        $date = static function (string $day): string {
+            return wp_date('d.m.Y', strtotime($day . ' 12:00:00'));
+        };
 
         echo '<h2>Последние 14 дней</h2>';
-        echo '<p>Визит — заход на сайт: первая страница, источник которой определён. Время — по часовому поясу ' . esc_html($config->timezone()) . '.</p>';
-        self::table(array_merge(['Дата'], array_values($columns)), array_map(static function (string $date, array $values): array {
-            return array_merge([wp_date('d.m.Y', strtotime($date . ' 12:00:00'))], array_values($values));
-        }, array_keys(array_reverse($days, true)), array_values(array_reverse($days, true))));
-
-        $channels = [];
-        foreach ($byChannel as $row) {
-            $ch = (string) $row['ch'];
-            $channels[$ch] = $channels[$ch] ?? ['visits' => 0, 'leads' => 0];
-            if ($row['ev'] === 'view' && $row['val'] === 'entry') {
-                $channels[$ch]['visits'] += (int) $row['n'];
-            }
-            if (in_array($row['ev'], self::LEADS, true)) {
-                $channels[$ch]['leads'] += (int) $row['n'];
-            }
+        echo '<p>Визит — заход на сайт: первая страница, источник которой определён. Время — по часовому поясу ' . esc_html($data['timezone']) . '.</p>';
+        $rows = [];
+        foreach ($data['days'] as $day => $v) {
+            $rows[] = array_merge([$date($day)], array_values($v));
         }
-        uasort($channels, static function (array $a, array $b): int {
-            return $b['visits'] <=> $a['visits'];
-        });
+        self::table(['Дата', 'Визиты', 'Просмотры', 'Заявки', 'Звонки', 'Мессенджеры', 'Почта', 'Скачивания', 'Свои события'], $rows);
+
         echo '<h2>Каналы за 14 дней</h2><p>Обращения — заявки, звонки, мессенджеры и почта, в том числе на страницах после входа.</p>';
         $rows = [];
-        foreach ($channels as $ch => $v) {
-            $rows[] = [self::CHANNELS[$ch] ?? $ch, $v['visits'], $v['leads']];
+        foreach ($data['channels'] as $ch => $v) {
+            $rows[] = [Channel::LABELS[$ch] ?? $ch, $v['visits'], $v['leads']];
         }
         self::table(['Канал', 'Визиты', 'Обращения'], $rows);
 
-        $received = [];
-        foreach ($intake as $row) {
-            $key = $day($row['hr']);
-            $received[$key] = $received[$key] ?? ['in' => 0, 'ok' => 0, 'bot' => 0, 'wd' => 0, 'via_f' => 0, 'limit' => 0];
-            $k = $row['k'];
-            $group = strpos($k, 'bot:') === 0 ? 'bot' : $k;
-            if (isset($received[$key][$group])) {
-                $received[$key][$group] += $row['n'];
-            }
-        }
-        krsort($received);
         echo '<h2>Приём отправок</h2><p style="max-width:760px">Сколько отправок дошло до сайта, сколько записано и сколько отсеяно. '
             . 'Если визиты «пропали», здесь видно, доходят ли посетители до счётчика. Автоматические браузеры — программы: проверки сайта, парсеры.</p>';
         $rows = [];
-        foreach ($received as $date => $v) {
-            $other = max(0, $v['in'] - $v['ok'] - $v['bot'] - $v['wd']);
-            $rows[] = [wp_date('d.m.Y', strtotime($date . ' 12:00:00')), $v['in'], $v['ok'], $v['bot'], $v['wd'], $other, $v['via_f'], $v['limit']];
+        foreach ($data['intake'] as $day => $v) {
+            if ($v['in'] > 0) {
+                $rows[] = [$date($day), $v['in'], $v['ok'], $v['bot'], $v['wd'], $v['other'], $v['via_f'], $v['limit']];
+            }
         }
         self::table(['Дата', 'Дошло', 'Записано', 'Роботы', 'Автоматические браузеры', 'Прочие отказы', 'Запасным способом', 'Сверх лимита'], $rows);
     }

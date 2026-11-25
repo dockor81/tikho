@@ -153,45 +153,22 @@ final class Plugin
             return self::noStore(new \WP_REST_Response(['error' => 'Нужен ключ выгрузки'], 403));
         }
 
-        $timezone = new \DateTimeZone($config->timezone());
-        $today = new \DateTimeImmutable('today', $timezone);
-        $from = self::date((string) $request->get_param('from'), $timezone) ?? $today->modify('-30 days');
-        $to = self::date((string) $request->get_param('to'), $timezone) ?? $today;
-        if ($to < $from) {
-            return self::noStore(new \WP_REST_Response(['error' => 'Дата «to» раньше «from»'], 400));
+        [$status, $data] = (new Report($config, self::store()))->request(
+            (string) $request->get_param('from'),
+            (string) $request->get_param('to'),
+            (string) $request->get_param('format'),
+            (string) $request->get_param('test') === '1',
+            time()
+        );
+        if ($status === 200) {
+            $data = ['site' => (string) wp_parse_url(home_url(), PHP_URL_HOST), 'mode' => $settings['mode']] + $data;
         }
-        if ($from->diff($to)->days > 400) {
-            return self::noStore(new \WP_REST_Response(['error' => 'Не больше 400 дней за раз'], 400));
-        }
-
-        $report = new Report($config, self::store());
-        $withTest = (string) $request->get_param('test') === '1';
-        $start = $from->getTimestamp();
-        $end = $to->modify('+1 day')->getTimestamp();
-        $data = (string) $request->get_param('format') === 'summary'
-            ? $report->summary($start, $end, $withTest)
-            : $report->export($start, $end, $withTest);
-
-        return self::noStore(new \WP_REST_Response([
-            'site' => (string) wp_parse_url(home_url(), PHP_URL_HOST),
-            'mode' => $settings['mode'],
-            'period' => [$from->format('Y-m-d'), $to->format('Y-m-d')],
-            'test' => $withTest,
-        ] + $data, 200));
+        return self::noStore(new \WP_REST_Response($data, $status));
     }
 
     public static function cleanup(): void
     {
         (new Receiver(Settings::config(), self::store()))->cleanup(time());
-    }
-
-    private static function date(string $value, \DateTimeZone $timezone): ?\DateTimeImmutable
-    {
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
-            return null;
-        }
-        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value, $timezone);
-        return $date ?: null;
     }
 
     private static function noStore(\WP_REST_Response $response): \WP_REST_Response

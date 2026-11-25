@@ -8,6 +8,13 @@ namespace Tikho;
  */
 final class Report
 {
+    /** Цифры по дням на странице отчёта. custom — свои события. */
+    public const DAY_METRICS = ['visits', 'view', 'form', 'phone', 'messenger', 'email', 'download', 'custom'];
+    /** Обращения: целевые действия посетителя. */
+    public const LEADS = ['form', 'phone', 'messenger', 'email'];
+    /** Учёт приёма по дням: other — прочие отказы. */
+    public const INTAKE_METRICS = ['in', 'ok', 'bot', 'wd', 'other', 'via_f', 'limit'];
+
     private Config $config;
     private Store $store;
 
@@ -68,6 +75,112 @@ final class Report
         arsort($channels);
         arsort($intake);
         return ['events' => $events, 'visits_by_channel' => $channels, 'intake' => $intake];
+    }
+
+    /**
+     * Ответ на запрос выгрузки: даты ГГГГ-ММ-ДД в часовом поясе отчётов, format=summary — сводка.
+     * Без дат — последние 30 дней.
+     *
+     * @return array{0: int, 1: array<string, mixed>} HTTP-код и данные
+     */
+    public function request(string $from, string $to, string $format, bool $withTest, int $now): array
+    {
+        $timezone = new \DateTimeZone($this->config->timezone());
+        $today = (new \DateTimeImmutable('@' . $now))->setTimezone($timezone)->setTime(0, 0);
+        $fromDate = self::date($from, $timezone) ?? $today->modify('-30 days');
+        $toDate = self::date($to, $timezone) ?? $today;
+        if ($toDate < $fromDate) {
+            return [400, ['error' => 'Дата «to» раньше «from»']];
+        }
+        if ($fromDate->diff($toDate)->days > 400) {
+            return [400, ['error' => 'Не больше 400 дней за раз']];
+        }
+        $start = $fromDate->getTimestamp();
+        $end = $toDate->modify('+1 day')->getTimestamp();
+        $data = $format === 'summary' ? $this->summary($start, $end, $withTest) : $this->export($start, $end, $withTest);
+        return [200, ['period' => [$fromDate->format('Y-m-d'), $toDate->format('Y-m-d')], 'test' => $withTest] + $data];
+    }
+
+    /**
+     * Цифры для страницы отчёта за последние $days дней: по дням (новые сверху), по каналам и учёт приёма.
+     *
+     * @return array{timezone: string, days: array<string, array<string, int>>, channels: array<string, array{visits: int, leads: int}>, intake: array<string, array<string, int>>}
+     */
+    public function dashboard(int $days, int $now): array
+    {
+        $timezone = new \DateTimeZone($this->config->timezone());
+        $start = (new \DateTimeImmutable('@' . $now))->setTimezone($timezone)->setTime(0, 0)->modify('-' . max(0, $days - 1) . ' days');
+        $from = $start->getTimestamp();
+        $to = $now + 3600;
+        $dayOf = static function (int $hour) use ($timezone): string {
+            return (new \DateTimeImmutable('@' . $hour))->setTimezone($timezone)->format('Y-m-d');
+        };
+
+        $byDay = [];
+        $received = [];
+        for ($d = $start; $d->getTimestamp() <= $now; $d = $d->modify('+1 day')) {
+            $byDay[$d->format('Y-m-d')] = array_fill_keys(self::DAY_METRICS, 0);
+            $received[$d->format('Y-m-d')] = array_fill_keys(self::INTAKE_METRICS, 0);
+        }
+
+        foreach ($this->store->sum($from, $to, false, ['hr', 'ev', 'val']) as $row) {
+            $day = $dayOf((int) $row['hr']);
+            if (!isset($byDay[$day])) {
+                continue;
+            }
+            $ev = (string) $row['ev'];
+            $n = (int) $row['n'];
+            if (in_array($ev, self::DAY_METRICS, true)) {
+                $byDay[$day][$ev] += $n;
+            } elseif (!in_array($ev, Batch::BUILT_IN, true)) {
+                $byDay[$day]['custom'] += $n;
+            }
+            if ($ev === 'view' && $row['val'] === 'entry') {
+                $byDay[$day]['visits'] += $n;
+            }
+        }
+
+        $channels = [];
+        foreach ($this->store->sum($from, $to, false, ['ev', 'val', 'ch']) as $row) {
+            $ch = (string) $row['ch'];
+            $channels[$ch] = $channels[$ch] ?? ['visits' => 0, 'leads' => 0];
+            if ($row['ev'] === 'view' && $row['val'] === 'entry') {
+                $channels[$ch]['visits'] += (int) $row['n'];
+            }
+            if (in_array($row['ev'], self::LEADS, true)) {
+                $channels[$ch]['leads'] += (int) $row['n'];
+            }
+        }
+        uasort($channels, static function (array $a, array $b): int {
+            return [$b['visits'], $b['leads']] <=> [$a['visits'], $a['leads']];
+        });
+
+        foreach ($this->store->intake($from, $to) as $row) {
+            $day = $dayOf($row['hr']);
+            if (!isset($received[$day])) {
+                continue;
+            }
+            $key = strpos($row['k'], 'bot:') === 0 ? 'bot' : $row['k'];
+            if (isset($received[$day][$key]) && $key !== 'other') {
+                $received[$day][$key] += $row['n'];
+            }
+        }
+        foreach ($received as $day => $v) {
+            $received[$day]['other'] = max(0, $v['in'] - $v['ok'] - $v['bot'] - $v['wd']);
+        }
+
+        krsort($byDay);
+        krsort($received);
+        return ['timezone' => $this->config->timezone(), 'days' => $byDay, 'channels' => $channels, 'intake' => $received];
+    }
+
+    private static function date(string $value, \DateTimeZone $timezone): ?\DateTimeImmutable
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+            return null;
+        }
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value, $timezone);
+        return ($date && $date->format('Y-m-d') === $value) ? $date : null;
     }
 
     private function hour(int $timestamp): string

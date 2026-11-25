@@ -4,6 +4,7 @@
 *.db
 .env
 config.local.php
+receiver/config.php
 
 # Служебное
 __pycache__/

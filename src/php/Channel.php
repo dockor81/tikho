@@ -18,6 +18,19 @@ final class Channel
     public const INTERNAL = 'internal';
     public const OTHER = 'other';
 
+    /** Названия для отчётов. internal — переход по сайту, когда источник визита неизвестен. */
+    public const LABELS = [
+        self::AD => 'Реклама',
+        self::SEARCH => 'Поиск',
+        self::AI => 'ИИ-ассистенты',
+        self::SOCIAL => 'Соцсети и мессенджеры',
+        self::EMAIL => 'Рассылки и почта',
+        self::REF => 'Переходы с сайтов',
+        self::DIRECT => 'Прямые заходы',
+        self::OTHER => 'Другие метки',
+        self::INTERNAL => 'Источник неизвестен',
+    ];
+
     private const AD_MEDIUMS = [
         'cpc', 'ppc', 'cpm', 'cpa', 'cpv', 'cpo', 'paid', 'ads', 'display', 'banner',
         'retargeting', 'remarketing', 'paid_social', 'paid-social', 'paidsocial',
