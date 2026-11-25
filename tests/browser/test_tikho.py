@@ -197,6 +197,16 @@ class TikhoInBrowser(unittest.TestCase):
         got = {k: n for k, n in self.events().items() if k[0] not in ('view', 'early_call')}
         self.assertEqual(got, expected, 'лишнего не посчитано: поиск, подвал, исключённая форма')
 
+    def test_form_builder_counts_only_success(self):
+        page = self.page()
+        page.goto(self.base + '/')
+        page.click('#send-cf7')  # нажатие «Отправить» у Contact Form 7 — ещё не заявка
+        time.sleep(0.5)
+        self.assertEqual([k for k in self.events() if k[0] == 'form'], [])
+        page.evaluate("""document.querySelector('.wpcf7-form').dispatchEvent(
+            new CustomEvent('wpcf7mailsent', {bubbles: true, detail: {contactFormId: 7}}))""")
+        self.wait_until(lambda: self.events().get(('form', 'cf7:7')) == 1, 'заявка Contact Form 7 после успешной отправки')
+
     def test_link_click_sends_before_leaving(self):
         page = self.page()
         page.goto(self.base + '/')

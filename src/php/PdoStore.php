@@ -99,7 +99,7 @@ final class PdoStore implements Store
         $this->transaction(function () use ($sql, $rows): void {
             $statement = $this->pdo->prepare($sql);
             foreach ($rows as $row) {
-                $values = [self::key($row)];
+                $values = [Row::key($row)];
                 foreach (self::COLUMNS as $column) {
                     $values[] = $row[$column] ?? '';
                 }
@@ -149,6 +149,28 @@ final class PdoStore implements Store
         return $out;
     }
 
+    public function sum(int $from, int $to, bool $withTest, array $groupBy): array
+    {
+        $columns = Row::groupColumns($groupBy);
+        $select = $columns === [] ? '' : implode(', ', $columns) . ', ';
+        $sql = 'SELECT ' . $select . 'SUM(n) AS n FROM ' . $this->hitsTable
+            . ' WHERE hr >= ? AND hr < ?' . ($withTest ? '' : ' AND test = 0')
+            . ($columns === [] ? '' : ' GROUP BY ' . implode(', ', $columns) . ' ORDER BY ' . implode(', ', $columns));
+        $statement = $this->pdo->prepare($sql);
+        $statement->execute([$from, $to]);
+        $out = [];
+        foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            if ($row['n'] === null) {
+                continue;
+            }
+            foreach ($row as $column => $value) {
+                $row[$column] = in_array($column, ['hr', 'test', 'n'], true) ? (int) $value : (string) $value;
+            }
+            $out[] = $row;
+        }
+        return $out;
+    }
+
     public function intake(int $from, int $to): array
     {
         $statement = $this->pdo->prepare('SELECT hr, k, n FROM ' . $this->intakeTable . ' WHERE hr >= ? AND hr < ? ORDER BY hr, k');
@@ -171,14 +193,9 @@ final class PdoStore implements Store
         return $removed;
     }
 
-    /** Ключ строки — хеш всех её признаков: одинаковые события в один час складываются в одну строку. */
-    public static function key(array $row): string
+    public function deleteTest(): int
     {
-        $parts = [];
-        foreach (self::COLUMNS as $column) {
-            $parts[] = (string) ($row[$column] ?? '');
-        }
-        return sha1(implode("\x1F", $parts));
+        return (int) $this->pdo->exec('DELETE FROM ' . $this->hitsTable . ' WHERE test = 1');
     }
 
     private function transaction(callable $work): void

@@ -42,6 +42,15 @@ interface Store
     public function hits(int $from, int $to, bool $withTest): array;
 
     /**
+     * Суммы счётчиков за период [from, to) с группировкой по признакам — для сводок и админки.
+     * Пример: sum($from, $to, false, ['hr', 'ev']) → [['hr' => …, 'ev' => 'view', 'n' => 12], …]
+     *
+     * @param list<string> $groupBy поля из COLUMNS
+     * @return list<array<string, int|string>>
+     */
+    public function sum(int $from, int $to, bool $withTest, array $groupBy): array;
+
+    /**
      * Учёт приёма за период [from, to).
      *
      * @return list<array{hr: int, k: string, n: int}>
@@ -50,4 +59,7 @@ interface Store
 
     /** Удаляет данные старше $before. Возвращает число удалённых строк. */
     public function purge(int $before): int;
+
+    /** Удаляет проверочные записи (test = 1). Возвращает число удалённых строк. */
+    public function deleteTest(): int;
 }

@@ -10,6 +10,11 @@
  *                  кроме форм поиска). "none" — не считать формы автоматически.
  *   data-thanks  — начала адресов страниц «Спасибо» через запятую: /spasibo,/thank-you
  *   data-spa     — "0", чтобы не отслеживать смену страниц без перезагрузки.
+ * Те же настройки можно передать объектом до загрузки скрипта (так делает плагин WordPress):
+ *   window.tikhoConfig = { endpoint: '/…', ignore: '…', forms: '…', thanks: '…', spa: '1' };
+ *
+ * Формы Contact Form 7, WPForms, Elementor и Fluent Forms считаются по успешной отправке,
+ * остальные — по нажатию «Отправить». Точнее всего — страница «Спасибо» или tikho('form') в коде сайта.
  *
  * Свои события:
  *   tikho('callback')            — из кода сайта;
@@ -32,8 +37,14 @@
   var nav = w.navigator;
   var loc = w.location;
   var script = d.currentScript || d.querySelector('script[data-endpoint]');
-  var opt = (script && script.dataset) || {};
-  var endpoint = opt.endpoint;
+  // Настройки: из window.tikhoConfig (так их передаёт плагин WordPress — атрибуты тега теряются,
+  // если плагин оптимизации склеивает скрипты), иначе из data-атрибутов тега.
+  var conf = w.tikhoConfig || {};
+  var data = (script && script.dataset) || {};
+  function option(name) {
+    return conf[name] == null ? data[name] : String(conf[name]);
+  }
+  var endpoint = option('endpoint');
 
   var VISIT_KEY = 'tikho_visit';
   var VISIT_TTL = 30 * 60 * 1000; // визит заканчивается после 30 минут без просмотров
@@ -89,11 +100,20 @@
     }
   }
 
-  var userIgnore = selector(opt.ignore, '');
+  var userIgnore = selector(option('ignore'), '');
   var IGNORE = userIgnore ? userIgnore + ', [data-tikho-ignore]' : '[data-tikho-ignore]';
-  var FORMS = opt.forms === 'none' ? '' : selector(opt.forms, 'form');
-  var THANKS = cut(opt.thanks, 1000).split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-  var SPA = opt.spa !== '0';
+  var FORMS = option('forms') === 'none' ? '' : selector(option('forms'), 'form');
+  var THANKS = cut(option('thanks'), 1000).split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  var SPA = option('spa') !== '0';
+
+  // Формы конструкторов считаются по успешной отправке, а не по нажатию кнопки:
+  // так в заявки не попадают попытки с ошибками. dom — событие браузера, jq — событие jQuery.
+  var BUILDERS = [
+    { name: 'cf7', sel: '.wpcf7-form', dom: 'wpcf7mailsent' },
+    { name: 'wpforms', sel: '.wpforms-form', jq: 'wpformsAjaxSubmitSuccess' },
+    { name: 'elementor', sel: '.elementor-form', jq: 'submit_success' },
+    { name: 'fluent', sel: '.frm-fluent-form', jq: 'fluentform_submission_success' }
+  ];
 
   function pagePath() {
     var path = loc.pathname || '/';
@@ -404,16 +424,57 @@
     return url.host !== loc.host || url.pathname !== loc.pathname;
   }
 
+  function builderOf(form) {
+    for (var i = 0; i < BUILDERS.length; i++) {
+      try {
+        if (form.matches(BUILDERS[i].sel)) return BUILDERS[i];
+      } catch (e) { /* неподдерживаемый селектор */ }
+    }
+    return null;
+  }
+
+  // Форма, которую стоит считать: подходит под настройку, не исключена и не форма поиска.
+  function countable(form) {
+    if (!FORMS || !form || form.tagName !== 'FORM' || ignored(form)) return false;
+    try {
+      if (!form.matches(FORMS)) return false;
+    } catch (x) {
+      return false;
+    }
+    return !(form.getAttribute('role') === 'search' || form.querySelector('input[type="search"], input[name="s"]'));
+  }
+
+  function formName(form) {
+    return form.getAttribute('id') || form.getAttribute('name') || '';
+  }
+
   function onSubmit(e) {
     var form = e.target;
-    if (!FORMS || !form || form.tagName !== 'FORM' || ignored(form)) return;
-    try {
-      if (!form.matches(FORMS)) return;
-    } catch (x) {
-      return;
+    if (!countable(form) || builderOf(form)) return; // формы конструкторов — по успешной отправке
+    track('form', cut(formName(form), 50), true);
+  }
+
+  function onBuilderSuccess(target, builder, id) {
+    var form = null;
+    if (target && target.nodeType === 1) {
+      form = target.tagName === 'FORM' ? target : (target.querySelector('form') || target.closest('form'));
     }
-    if (form.getAttribute('role') === 'search' || form.querySelector('input[type="search"], input[name="s"]')) return;
-    track('form', cut(form.getAttribute('id') || form.getAttribute('name'), 50), true);
+    if (!countable(form)) return;
+    track('form', cut(builder.name + ':' + (id || formName(form)), 50), true);
+  }
+
+  var jqueryHooked = false;
+  function hookJQuery() {
+    var $ = w.jQuery;
+    if (jqueryHooked || !$ || !$.fn || !$.fn.on) return;
+    jqueryHooked = true;
+    BUILDERS.forEach(function (builder) {
+      if (builder.jq) {
+        $(d).on(builder.jq, function (e) {
+          onBuilderSuccess(e.target, builder, '');
+        });
+      }
+    });
   }
 
   function event(name, value, later) {
@@ -438,6 +499,15 @@
     d.addEventListener('click', onClick, true);
     d.addEventListener('auxclick', onClick, true);
     d.addEventListener('submit', onSubmit, true);
+    BUILDERS.forEach(function (builder) {
+      if (builder.dom) {
+        d.addEventListener(builder.dom, function (e) {
+          onBuilderSuccess(e.target, builder, e.detail && e.detail.contactFormId);
+        }, true);
+      }
+    });
+    hookJQuery();
+    w.addEventListener('load', hookJQuery);
     d.addEventListener('visibilitychange', function () {
       if (!view) return;
       if (d.visibilityState === 'hidden') leave(false);

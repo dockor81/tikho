@@ -64,12 +64,22 @@ final class BrokenStore implements Store
         return [];
     }
 
+    public function sum(int $from, int $to, bool $withTest, array $groupBy): array
+    {
+        return [];
+    }
+
     public function intake(int $from, int $to): array
     {
         return [];
     }
 
     public function purge(int $before): int
+    {
+        return 0;
+    }
+
+    public function deleteTest(): int
     {
         return 0;
     }
@@ -166,6 +176,8 @@ return [
             ksort($byTest);
             same([0 => 1, 1 => 2], $byTest, "$driver: проверочные записи помечены test=1");
             same(1, count(hitsOf($store, false)), "$driver: в обычной выгрузке проверочных нет");
+            same(1, $store->deleteTest(), "$driver: удалена одна строка проверочных");
+            same(1, count(hitsOf($store, true)), "$driver: обычные остались");
             same(['ev' => 3, 'in' => 6, 'notest' => 2, 'off' => 1, 'ok' => 3, 'via_b' => 3], intakeOf($store), $driver);
         }
     },
@@ -226,7 +238,8 @@ return [
     'выгрузка: время в часовом поясе из настроек' => function (): void {
         foreach (stores() as $driver => $store) {
             $config = config(['timezone' => 'Asia/Yekaterinburg']);
-            (new Receiver($config, $store))->handle(body(['p' => '/', 'e' => [['view'], ['phone', '4567']]]), CHROME_WINDOWS, '', moment(23, 30, 24));
+            (new Receiver($config, $store))->handle(body(['p' => '/', 'e' => [['view', 'entry'], ['phone', '4567']]]), CHROME_WINDOWS, '', moment(23, 30, 24));
+            (new Receiver($config, $store))->handle(body(['p' => '/about', 'e' => [['view']]]), CHROME_WINDOWS, '', moment(23, 40, 24));
             $report = new Report($config, $store);
             $export = $report->export(moment(0, 0, 24), moment(0, 0, 26));
             same('Asia/Yekaterinburg', $export['timezone']);
@@ -236,9 +249,12 @@ return [
 
             $summary = $report->summary(moment(0, 0, 24), moment(0, 0, 26));
             ksort($summary['events']);
-            same(['phone' => 1, 'view' => 1], $summary['events'], $driver);
-            same(['direct' => 1], $summary['views_by_channel']);
-            same(1, $summary['intake']['ok']);
+            same(['phone' => 1, 'view' => 2], $summary['events'], $driver);
+            same(['direct' => 1], $summary['visits_by_channel'], 'визит — только вход');
+            same([['ev' => 'phone', 'n' => 1], ['ev' => 'view', 'n' => 2]], $store->sum(moment(0, 0, 24), moment(0, 0, 26), false, ['ev']));
+            same([['n' => 3]], $store->sum(moment(0, 0, 24), moment(0, 0, 26), false, []), 'итог без группировки');
+            same([], $store->sum(moment(0, 0, 1), moment(0, 0, 2), false, []), 'пустой период');
+            same(2, $summary['intake']['ok']);
         }
     },
 ];

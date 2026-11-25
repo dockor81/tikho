@@ -44,18 +44,18 @@ final class Report
     }
 
     /**
-     * Короткая сводка для проверки «работает ли»: события, просмотры по каналам, учёт приёма.
+     * Короткая сводка для проверки «работает ли»: события, визиты по каналам, учёт приёма.
      *
-     * @return array{events: array<string, int>, views_by_channel: array<string, int>, intake: array<string, int>}
+     * @return array{events: array<string, int>, visits_by_channel: array<string, int>, intake: array<string, int>}
      */
     public function summary(int $from, int $to, bool $withTest = false): array
     {
         $events = [];
         $channels = [];
-        foreach ($this->store->hits($from, $to, $withTest) as $row) {
+        foreach ($this->store->sum($from, $to, $withTest, ['ev', 'val', 'ch']) as $row) {
             $ev = (string) $row['ev'];
             $events[$ev] = ($events[$ev] ?? 0) + (int) $row['n'];
-            if ($ev === 'view') {
+            if ($ev === 'view' && $row['val'] === 'entry') {
                 $ch = (string) $row['ch'];
                 $channels[$ch] = ($channels[$ch] ?? 0) + (int) $row['n'];
             }
@@ -67,7 +67,7 @@ final class Report
         arsort($events);
         arsort($channels);
         arsort($intake);
-        return ['events' => $events, 'views_by_channel' => $channels, 'intake' => $intake];
+        return ['events' => $events, 'visits_by_channel' => $channels, 'intake' => $intake];
     }
 
     private function hour(int $timestamp): string
