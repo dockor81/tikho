@@ -4,7 +4,7 @@ Tags: analytics, statistics, privacy, cookieless, leads
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.1.1
+Stable tag: 0.1.2
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -45,6 +45,10 @@ tikho не ставит cookie и не использует идентифика
 Нет, только при удалении плагина.
 
 == Changelog ==
+
+= 0.1.2 =
+* Выгрузка без test=1 не отдаёт проверочный учёт приёма; неверная дата — ошибка 400; пустые поля сводки — {}.
+* Подсказка в настройках: страница «Спасибо» вместе с автоучётом форм задваивает заявку.
 
 = 0.1.1 =
 * Сводка проверки в разделе «Проверка»: что набрала проверочная ссылка.

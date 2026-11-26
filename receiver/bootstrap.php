@@ -68,6 +68,10 @@ final class App
             return new PdoStore($pdo, $prefix);
         }
         $file = (string) ($db['file'] ?? self::SITE_DEFAULTS['database']['file']);
+        $dir = dirname($file);
+        if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
+            throw new SetupError('Не удалось создать папку для базы: ' . $dir . '. Создайте её и дайте PHP права на запись.');
+        }
         $store = PdoStore::sqlite($file, $prefix);
         // CREATE TABLE IF NOT EXISTS в SQLite почти ничего не стоит, а первые отправки
         // на новой базе не теряются, даже если пришли одновременно.
@@ -162,7 +166,8 @@ final class App
                 (string) ($_GET['test'] ?? '') === '1',
                 time()
             );
-            self::json($status, $status === 200 ? ['mode' => $config->mode()] + $data : $data);
+            $hosts = $config->allowedHosts();
+            self::json($status, $status === 200 ? ['site' => $hosts[0] ?? '', 'mode' => $config->mode()] + $data : $data);
         } catch (\Throwable $e) {
             self::json(500, ['error' => $e instanceof SetupError ? $e->getMessage() : 'Ошибка приёмника, откройте report.php']);
         }
@@ -347,11 +352,14 @@ final class Page
             . 'Время — по часовому поясу ' . self::e($data['timezone']) . '.</p>';
 
         echo '<h2>Код для сайта</h2><p>Вставьте перед <code>&lt;/head&gt;</code> на всех страницах (в Tilda — «Настройки сайта → Ещё → HTML-код для вставки внутрь head»):</p>';
-        echo '<pre>' . self::e('<script src="' . $script . '" defer></script>') . '</pre>';
+        echo '<pre>' . self::e("<script>window.tikho=window.tikho||function(){(tikho.q=tikho.q||[]).push(arguments)}</script>\n"
+            . '<script src="' . $script . '" defer></script>') . '</pre>';
+        echo '<p>Первая строка нужна, если код сайта вызывает <code>tikho(\'…\')</code> раньше, чем загрузится счётчик. Без неё такие вызовы дают ошибку.</p>';
         $hosts = $config->allowedHosts();
         if ($hosts !== []) {
             echo '<p>Проверочная ссылка: <code>' . self::e('https://' . $hosts[0] . '/?tikho_test=' . $config->testKey()) . '</code> — счётчик заработает в этой вкладке до её закрытия, записи будут помечены как проверочные.</p>';
         }
+        echo '<p>Подойдёт любой адрес сайта с <code>?tikho_test=' . self::e($config->testKey()) . '</code>, в том числе вместе с метками: <code>?tikho_test=…&amp;utm_source=test&amp;utm_medium=cpc</code>.</p>';
         if ($testLines !== []) {
             echo '<h2>Что набрала проверка</h2><p>За 14 дней. В цифрах ниже проверочных данных нет.</p>';
             $this->table(['Проверка', 'Сколько'], $testLines);

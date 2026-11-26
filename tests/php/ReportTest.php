@@ -48,11 +48,27 @@ return [
             same(1, count($data['hits']));
 
             [, $data] = $report->request('2026-11-21', '2026-11-25', 'summary', false, $now);
-            same([], $data['visits_by_channel'], 'визит 20-го не попал в период');
+            same('{}', json_encode($data['visits_by_channel']), 'пусто — объект {} в JSON, как и с данными');
 
             same(400, $report->request('2026-11-25', '2026-11-01', '', false, $now)[0], 'to раньше from');
             same(400, $report->request('2024-01-01', '2026-01-01', '', false, $now)[0], 'больше 400 дней');
-            same(['2026-10-26', '2026-11-25'], $report->request('2026-02-30', 'вчера', '', false, $now)[1]['period'], 'неверные даты — по умолчанию');
+            same(400, $report->request('2026-02-30', '', '', false, $now)[0], 'несуществующая дата — ошибка');
+            same(400, $report->request('', '26.11.2026', '', false, $now)[0], 'дата не в формате ГГГГ-ММ-ДД — ошибка');
+        }
+    },
+
+    'проверочный учёт приёма — только с test=1' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $config = config();
+            $receiver = new Receiver($config, $store);
+            $receiver->handle(body(['e' => [['view', 'entry']]]), CHROME_WINDOWS, '', moment(10, 0, 24));
+            $receiver->handle(body(['k' => 'proverka', 'e' => [['view', 'entry']]]), CHROME_WINDOWS, '', moment(10, 5, 24));
+            $report = new Report($config, $store);
+            $plain = $report->summary(moment(0, 0, 24), moment(0, 0, 25));
+            same([], array_values(array_filter(array_keys($plain['intake']), static function ($k) { return strpos($k, 'test:') === 0; })), "$driver: без test=1");
+            same(1, $report->summary(moment(0, 0, 24), moment(0, 0, 25), true)['intake']['test:in'], "$driver: с test=1");
+            $export = $report->export(moment(0, 0, 24), moment(0, 0, 25));
+            same([], array_values(array_filter($export['intake'], static function ($r) { return strpos($r['key'], 'test:') === 0; })), "$driver: выгрузка без test=1");
         }
     },
 ];

@@ -236,7 +236,7 @@ final class Admin
         }
         $forms .= '<p class="description">Contact Form 7, WPForms, Elementor и Fluent Forms считаются по успешной отправке, остальные формы — по нажатию «Отправить».</p>';
         self::row('Заявки из форм', $forms);
-        self::row('Страницы «Спасибо»', '<input type="text" name="thanks" class="regular-text code" value="' . esc_attr($s['thanks']) . '" placeholder="/spasibo, /thank-you"><p class="description">Начала адресов через запятую. Заход на такую страницу считается заявкой.</p>');
+        self::row('Страницы «Спасибо»', '<input type="text" name="thanks" class="regular-text code" value="' . esc_attr($s['thanks']) . '" placeholder="/spasibo, /thank-you"><p class="description">Начала адресов через запятую. Заход на такую страницу считается заявкой. Если форма ведёт на неё после отправки, исключите эту форму из автоматического учёта (селектор или «Не считать формы автоматически»), иначе заявка посчитается дважды.</p>');
         self::row('Исключения', '<input type="text" name="ignore" class="regular-text code" value="' . esc_attr($s['ignore']) . '" placeholder="footer .credits"><p class="description">CSS-селектор: клики и формы внутри этих элементов не считаются. Например, ссылка на Telegram студии в подвале.</p>');
         self::row('Сайт-приложение', self::checkbox('spa', $s['spa'], 'Считать смену страницы без перезагрузки (history.pushState)'));
         self::row('Свои события', self::checkbox('custom_events', $s['custom_events'], 'Принимать события из кода сайта: <code>tikho(\'callback\')</code> и атрибут <code>data-tikho-event</code>'));

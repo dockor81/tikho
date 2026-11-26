@@ -114,10 +114,11 @@ def get_export(urls, key, **params):
     return None, None, last
 
 
-def verdicts(summary, mode, last_hour, now_text):
+def verdicts(summary, mode, last_hour, now_text, test_intake=None):
     """Выводы по сводке: список (уровень, текст). Уровни: ok, warn, bad, info."""
     out = []
-    intake = summary.get('intake', {})
+    intake = summary.get('intake') or {}
+    test_intake = test_intake or {}
     events = summary.get('events', {})
     visits = summary.get('visits_by_channel', {})
     received = intake.get('in', 0)
@@ -147,8 +148,8 @@ def verdicts(summary, mode, last_hour, now_text):
         }.get(key, f'Отклонено «{key}» — испорченные или пустые отправки, обычно единицы.')
         level = 'bad' if key == 'dberr' else ('info' if key in ('notest', 'off') else 'warn')
         out.append((level, f'{key}: {n}. {text}'))
-    if intake.get('test:in'):
-        out.append(('info', f'Проверочных отправок: {intake["test:in"]}, записано {intake.get("test:ok", 0)}. '
+    if test_intake.get('test:in'):
+        out.append(('info', f'Проверочных отправок: {test_intake["test:in"]}, записано {test_intake.get("test:ok", 0)}. '
                             'В рабочие цифры не входят; удаляются кнопкой «Удалить проверочные данные».'))
     via_f = intake.get('via_f', 0)
     if ok and via_f / ok > 0.2:
@@ -247,12 +248,15 @@ def main():
         else:
             report['export'] = used
             recent, _, _ = get_export([used], export_key, **{'from': (end - dt.timedelta(days=1)).isoformat(), 'to': end.isoformat()})
+            with_test, _, _ = get_export([used], export_key, format='summary', test='1',
+                                         **{'from': start.isoformat(), 'to': end.isoformat()})
             hours = [h['hour'] for h in (recent or {}).get('hits', [])]
             mode = summary.get('mode') or main_page.get('mode')
             report['mode'] = mode
             report['summary'] = summary
             report['verdicts'] += verdicts(summary, mode, max(hours) if hours else None,
-                                           dt.datetime.now().strftime('%Y-%m-%d %H:%M'))
+                                           dt.datetime.now().strftime('%Y-%m-%d %H:%M'),
+                                           (with_test or {}).get('intake') or {})
             export = [used]
 
     if args.live:

@@ -44,7 +44,9 @@ final class Report
         }
         $intake = [];
         foreach ($this->store->intake($from, $to) as $row) {
-            $intake[] = ['hour' => $this->hour($row['hr']), 'key' => $row['k'], 'n' => $row['n']];
+            if ($withTest || !self::isTestKey($row['k'])) {
+                $intake[] = ['hour' => $this->hour($row['hr']), 'key' => $row['k'], 'n' => $row['n']];
+            }
         }
         return [
             'timezone' => $this->config->timezone(),
@@ -65,7 +67,9 @@ final class Report
         [$events, $channels] = self::eventsAndVisits($this->store->sum($from, $to, $withTest, ['ev', 'val', 'ch']));
         $intake = [];
         foreach ($this->store->intake($from, $to) as $row) {
-            $intake[$row['k']] = ($intake[$row['k']] ?? 0) + $row['n'];
+            if ($withTest || !self::isTestKey($row['k'])) {
+                $intake[$row['k']] = ($intake[$row['k']] ?? 0) + $row['n'];
+            }
         }
         arsort($events);
         arsort($channels);
@@ -160,8 +164,11 @@ final class Report
     {
         $timezone = new \DateTimeZone($this->config->timezone());
         $today = (new \DateTimeImmutable('@' . $now))->setTimezone($timezone)->setTime(0, 0);
-        $fromDate = self::date($from, $timezone) ?? $today->modify('-30 days');
-        $toDate = self::date($to, $timezone) ?? $today;
+        $fromDate = $from === '' ? $today->modify('-30 days') : self::date($from, $timezone);
+        $toDate = $to === '' ? $today : self::date($to, $timezone);
+        if ($fromDate === null || $toDate === null) {
+            return [400, ['error' => 'Даты from и to — в формате ГГГГ-ММ-ДД, например 2026-11-01']];
+        }
         if ($toDate < $fromDate) {
             return [400, ['error' => 'Дата «to» раньше «from»']];
         }
@@ -171,6 +178,11 @@ final class Report
         $start = $fromDate->getTimestamp();
         $end = $toDate->modify('+1 day')->getTimestamp();
         $data = $format === 'summary' ? $this->summary($start, $end, $withTest) : $this->export($start, $end, $withTest);
+        foreach (['events', 'visits_by_channel', 'intake'] as $map) {
+            if (($data[$map] ?? null) === [] && $format === 'summary') {
+                $data[$map] = new \stdClass(); // в JSON — {} как и с данными, а не []
+            }
+        }
         return [200, ['period' => [$fromDate->format('Y-m-d'), $toDate->format('Y-m-d')], 'test' => $withTest] + $data];
     }
 
@@ -245,6 +257,11 @@ final class Report
         krsort($byDay);
         krsort($received);
         return ['timezone' => $this->config->timezone(), 'days' => $byDay, 'channels' => $channels, 'intake' => $received];
+    }
+
+    private static function isTestKey(string $key): bool
+    {
+        return strpos($key, 'test:') === 0;
     }
 
     private static function date(string $value, \DateTimeZone $timezone): ?\DateTimeImmutable

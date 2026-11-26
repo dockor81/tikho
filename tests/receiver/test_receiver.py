@@ -227,6 +227,7 @@ class TikhoReceiver(unittest.TestCase):
         for part in ('Код для сайта', 'Последние 14 дней', 'Каналы за 14 дней', 'Реклама', 'Приём отправок', 'Проверка установки'):
             self.assertIn(part, text)
         self.assertIn('load.php" defer></script>', text)
+        self.assertIn('window.tikho=window.tikho||function(){(tikho.q=tikho.q||[]).push(arguments)}', text, 'в коде для сайта есть заглушка для ранних вызовов')
         self.assertIn('?tikho_test=' + TEST_KEY, text)
 
         self.configure(mode='test')
@@ -255,6 +256,9 @@ class TikhoReceiver(unittest.TestCase):
         self.assertEqual(headers['Cache-Control'], 'no-store')
         data = json.loads(body)
         self.assertEqual(data['mode'], 'on')
+        self.assertEqual(data['site'], 'localhost', 'поле site — первый из своих доменов')
+        self.assertFalse(any(row['key'].startswith('test:') for row in data['intake']), 'без test=1 проверки в выгрузке нет')
+        self.assertEqual(self.fetch('/export.php?from=26.11.2026&key=' + EXPORT_KEY)[0], 400, 'неверная дата — ошибка')
         self.assertTrue(any(h['ev'] == 'view' and h['val'] == 'entry' for h in data['hits']))
         status, _, body = self.fetch('/export.php?format=summary&key=' + EXPORT_KEY)
         self.assertEqual(json.loads(body)['visits_by_channel'], {'direct': 1})
@@ -272,6 +276,14 @@ class TikhoReceiver(unittest.TestCase):
         page.goto(self.site_url + '/')
         time.sleep(0.5)
         self.assertEqual(self.intake().get('cleanup'), 1, 'очистка — один раз в сутки')
+
+    def test_database_folder_is_created(self):
+        folder = Path(self.tmp.name) / 'outside' / 'tikho-data'
+        self.configure(database={'type': 'sqlite', 'file': str(folder / 'tikho.sqlite')})
+        status, _, html = self.fetch('/report.php?key=' + EXPORT_KEY)
+        self.assertEqual(status, 200)
+        self.assertNotIn('Не удалось открыть базу', html)
+        self.assertTrue((folder / 'tikho.sqlite').exists(), 'папка для базы создана сама')
 
     def test_build_contents(self):
         for name in ('.htaccess', 'data/.htaccess', 'core/.htaccess', 'config.sample.php', 'README.md', 'LICENSE', 'tikho.js'):
