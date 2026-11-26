@@ -1,0 +1,42 @@
+# Демо на GitHub Pages: страница site/index.html с настоящим tikho.js и обложкой.
+# На бесплатном тарифе Pages работает только для публичного репозитория, поэтому пока репозиторий
+# приватный, задание пропускается. После перевода в Public: Settings → Pages → Source: GitHub Actions.
+name: Демо на GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'src/tikho.js', 'docs/images/tikho-cover.png', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Публикация демо
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Сборка страницы
+        run: |
+          mkdir _site
+          cp -r site/. _site/
+          cp src/tikho.js _site/tikho.js
+          cp docs/images/tikho-cover.png _site/tikho-cover.png
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

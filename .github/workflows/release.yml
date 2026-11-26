@@ -1,0 +1,46 @@
+# Релиз: когда в репозиторий приходит метка версии (например, v1.0.0), GitHub проверяет код,
+# собирает архивы плагина и приёмника и создаёт ЧЕРНОВИК релиза. Опубликовать его — отдельное решение.
+name: Релиз
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Черновик релиза
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, zip
+          coverage: none
+      - name: Версия в метке совпадает с версией плагина
+        run: |
+          VERSION=$(sed -n 's/^ \* Version: *//p' wordpress/tikho.php)
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Метка $GITHUB_REF_NAME, а в плагине версия $VERSION"
+            exit 1
+          fi
+          grep -q "^## \[$VERSION\]" CHANGELOG.md || { echo "В CHANGELOG.md нет раздела [$VERSION]"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Тесты основы
+        run: php tests/run.php
+      - name: Архивы и контрольные суммы
+        run: |
+          php tools/build-plugin.php
+          php tools/build-receiver.php
+          cd build && sha256sum tikho-$VERSION.zip tikho-receiver-$VERSION.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Черновик релиза
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/release-notes.py "$VERSION" > release-notes.md
+          gh release create "$GITHUB_REF_NAME" \
+            "build/tikho-$VERSION.zip" "build/tikho-receiver-$VERSION.zip" build/SHA256SUMS.txt \
+            --draft --title "tikho $VERSION" --notes-file release-notes.md

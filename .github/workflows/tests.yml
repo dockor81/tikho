@@ -89,6 +89,8 @@ jobs:
         run: python tests/wordpress/test_plugin.py
       - name: Скрипты скилла для Claude Code
         run: python tests/skill/test_skill_scripts.py
+      - name: Демо-страница для GitHub Pages
+        run: python tests/site/test_demo.py
 
   secrets:
     name: Поиск ключей и паролей
