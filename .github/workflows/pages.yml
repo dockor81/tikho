@@ -28,11 +28,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: terser для сжатия скрипта
+        run: npm install -g terser@5.51.2
       - name: Сборка страницы
         run: |
           mkdir _site
           cp -r site/. _site/
-          cp src/tikho.js _site/tikho.js
+          terser src/tikho.js --compress --mangle --comments '/^!/' --output _site/tikho.js
           cp docs/images/tikho-cover.png _site/tikho-cover.png
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

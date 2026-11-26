@@ -28,11 +28,22 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36')
+# Версии и база задаются переменными окружения — так тот же тест проверяет и старый WordPress:
+#   TIKHO_WP_VERSION=5.8 TIKHO_CF7_VERSION=5.5.6 TIKHO_WP_DB=mysql TIKHO_MYSQL_HOST=127.0.0.1 …
+# Модуль SQLite работает с WordPress 6.4+, для более старых версий нужна MySQL.
+WP_VERSION = os.environ.get('TIKHO_WP_VERSION', 'latest')
+CF7_VERSION = os.environ.get('TIKHO_CF7_VERSION', 'latest-stable')
+DB_MODE = os.environ.get('TIKHO_WP_DB', 'sqlite')
+MYSQL = {k: os.environ.get('TIKHO_MYSQL_' + k.upper(), d) for k, d in
+         (('host', '127.0.0.1'), ('user', 'root'), ('password', ''), ('name', 'wordpress'))}
+WP_ZIP = f'wordpress-{WP_VERSION}.zip'
+CF7_ZIP = f'cf7-{CF7_VERSION}.zip'
 DOWNLOADS = {
-    'wordpress.zip': 'https://wordpress.org/latest.zip',
-    'sqlite.zip': 'https://downloads.wordpress.org/plugin/sqlite-database-integration.latest-stable.zip',
-    'cf7.zip': 'https://downloads.wordpress.org/plugin/contact-form-7.latest-stable.zip',
+    WP_ZIP: 'https://wordpress.org/latest.zip' if WP_VERSION == 'latest' else f'https://wordpress.org/wordpress-{WP_VERSION}.zip',
+    CF7_ZIP: f'https://downloads.wordpress.org/plugin/contact-form-7.{CF7_VERSION}.zip',
 }
+if DB_MODE == 'sqlite':
+    DOWNLOADS['sqlite.zip'] = 'https://downloads.wordpress.org/plugin/sqlite-database-integration.latest-stable.zip'
 ADMIN_PASSWORD = 'tikho-test-password'
 
 
@@ -65,30 +76,32 @@ class TikhoWordPressPlugin(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         tmp = Path(cls.tmp.name)
         cls.wp = tmp / 'wordpress'
-        with zipfile.ZipFile(downloads / 'wordpress.zip') as z:
+        with zipfile.ZipFile(downloads / WP_ZIP) as z:
             z.extractall(tmp)
         plugins = cls.wp / 'wp-content' / 'plugins'
-        for name in ('sqlite.zip', 'cf7.zip'):
+        for name in ([CF7_ZIP, 'sqlite.zip'] if DB_MODE == 'sqlite' else [CF7_ZIP]):
             with zipfile.ZipFile(downloads / name) as z:
                 z.extractall(plugins)
         shutil.copytree(ROOT / 'build' / 'tikho', plugins / 'tikho')
         (cls.wp / 'wp-content' / 'mu-plugins').mkdir()
         shutil.copy(HERE / 'mu-plugin.php', cls.wp / 'wp-content' / 'mu-plugins' / 'tikho-tests.php')
 
-        db_copy = (plugins / 'sqlite-database-integration' / 'db.copy').read_text(encoding='utf-8')
-        db_copy = (db_copy.replace('{SQLITE_IMPLEMENTATION_FOLDER_PATH}', str(plugins / 'sqlite-database-integration'))
-                   .replace('{SQLITE_PLUGIN}', 'sqlite-database-integration/load.php'))
-        (cls.wp / 'wp-content' / 'db.php').write_text(db_copy, encoding='utf-8')
+        if DB_MODE == 'sqlite':
+            db_copy = (plugins / 'sqlite-database-integration' / 'db.copy').read_text(encoding='utf-8')
+            db_copy = (db_copy.replace('{SQLITE_IMPLEMENTATION_FOLDER_PATH}', str(plugins / 'sqlite-database-integration'))
+                       .replace('{SQLITE_PLUGIN}', 'sqlite-database-integration/load.php'))
+            (cls.wp / 'wp-content' / 'db.php').write_text(db_copy, encoding='utf-8')
+            database = "define('DB_NAME', 'wordpress');\ndefine('DB_USER', '');\ndefine('DB_PASSWORD', '');\ndefine('DB_HOST', '');"
+        else:
+            database = '\n'.join(f"define('{c}', {json.dumps(MYSQL[k])});" for c, k in
+                                 (('DB_NAME', 'name'), ('DB_USER', 'user'), ('DB_PASSWORD', 'password'), ('DB_HOST', 'host')))
 
         cls.debug_log = tmp / 'debug.log'
         salts = '\n'.join(f"define('{k}', '{secrets.token_hex(16)}');" for k in (
             'AUTH_KEY', 'SECURE_AUTH_KEY', 'LOGGED_IN_KEY', 'NONCE_KEY',
             'AUTH_SALT', 'SECURE_AUTH_SALT', 'LOGGED_IN_SALT', 'NONCE_SALT'))
         (cls.wp / 'wp-config.php').write_text(f"""<?php
-define('DB_NAME', 'wordpress');
-define('DB_USER', '');
-define('DB_PASSWORD', '');
-define('DB_HOST', '');
+{database}
 define('DB_CHARSET', 'utf8mb4');
 define('DB_COLLATE', '');
 {salts}
@@ -111,8 +124,9 @@ require_once ABSPATH . 'wp-settings.php';
             return ['settings' => Tikho\\WordPress\\Settings::all(),
                     'cron' => (bool) wp_next_scheduled('tikho_cleanup'),
                     'db' => get_option('tikho_db_version')];""")
-        # Модуль SQLite 3.x кладёт базу в папку со случайным именем (путь — в database/db-path.php).
-        cls.db = next((cls.wp / 'wp-content' / 'database').glob('**/.ht.sqlite'))
+        if DB_MODE == 'sqlite':
+            # Модуль SQLite 3.x кладёт базу в папку со случайным именем (путь — в database/db-path.php).
+            cls.db = next((cls.wp / 'wp-content' / 'database').glob('**/.ht.sqlite'))
 
         cls.server = subprocess.Popen(
             ['php', '-S', f'127.0.0.1:{port}', '-t', str(cls.wp)],
@@ -166,6 +180,16 @@ require_once ABSPATH . 'wp-settings.php';
     # --- помощники -----------------------------------------------------------
 
     def sql(self, query):
+        if DB_MODE == 'mysql':
+            result = subprocess.run(['mysql', '-h', MYSQL['host'], '-u', MYSQL['user'], '-N', '-B', MYSQL['name'], '-e', query],
+                                    capture_output=True, text=True, env=dict(os.environ, MYSQL_PWD=MYSQL['password']), check=True)
+            rows = []
+            for line in result.stdout.splitlines():
+                cells = line.split('\t')
+                if cells[-1].isdigit():
+                    cells[-1] = int(cells[-1])  # последний столбец в запросах теста — число (SUM)
+                rows.append(tuple(cells))
+            return rows
         con = sqlite3.connect(self.db)
         try:
             with con:
@@ -225,7 +249,8 @@ require_once ABSPATH . 'wp-settings.php';
         self.assertEqual(s['receiver'], 'fast')
         self.assertTrue(self.initial['cron'], 'ежедневная очистка запланирована')
         self.assertEqual(self.initial['db'], '1')
-        tables = {r[0] for r in self.sql("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        query = "SHOW TABLES" if DB_MODE == 'mysql' else "SELECT name FROM sqlite_master WHERE type = 'table'"
+        tables = {r[0] for r in self.sql(query)}
         self.assertTrue({'wp_tikho_hits', 'wp_tikho_intake'} <= tables)
 
     def test_02_test_mode_is_silent_for_visitors(self):
@@ -265,7 +290,7 @@ require_once ABSPATH . 'wp-settings.php';
         page.goto(self.base + '/')
         self.wait_until(lambda: ('view', 'entry') in self.events(), 'просмотр')
         self.assertTrue(any('/wp-content/plugins/tikho/receive.php' in u for u in page.requests))
-        self.assertEqual(self.intake().get('ok'), 1)
+        self.wait_until(lambda: self.intake().get('ok') == 1, 'учёт приёма: записано')  # пишется сразу после просмотра
 
     def test_04_rest_receiver(self):
         self.save_settings(receiver='rest')

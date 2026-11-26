@@ -31,7 +31,11 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Тесты основы
         run: php tests/run.php
+      - name: terser для сжатия скрипта
+        run: npm install -g terser@5.51.2
       - name: Архивы и контрольные суммы
+        env:
+          TIKHO_REQUIRE_MINIFY: '1'
         run: |
           php tools/build-plugin.php
           php tools/build-receiver.php

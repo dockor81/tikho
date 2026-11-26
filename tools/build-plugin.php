@@ -15,8 +15,8 @@ tikhoRemoveTree($plugin);
 tikhoCopyTree($root . '/wordpress', $plugin);
 tikhoCopyTree($root . '/src/php', $plugin . '/core');
 mkdir($plugin . '/assets', 0755, true);
-copy($root . '/src/tikho.js', $plugin . '/assets/tikho.js');
+$script = tikhoScript($root, $plugin . '/assets/tikho.js');
 copy($root . '/LICENSE', $plugin . '/LICENSE');
 
 $count = tikhoZip($plugin, $root . "/build/tikho-$version.zip");
-echo "Плагин $version: build/tikho/ и build/tikho-$version.zip ($count файлов)\n";
+echo "Плагин $version: build/tikho/ и build/tikho-$version.zip ($count файлов), скрипт $script\n";

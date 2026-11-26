@@ -60,6 +60,32 @@ function tikhoZip(string $folder, string $zipPath): int
     return count($names);
 }
 
+/**
+ * Скрипт для страниц в сборку: сжатый terser, если он есть (первая строка с лицензией сохраняется).
+ * Без terser кладёт исходник как есть; с TIKHO_REQUIRE_MINIFY=1 (сборка релиза) без terser — ошибка.
+ */
+function tikhoScript(string $root, string $dest): string
+{
+    $source = $root . '/src/tikho.js';
+    $terser = trim((string) shell_exec('command -v terser 2>/dev/null'));
+    if ($terser !== '') {
+        $command = escapeshellarg($terser) . ' ' . escapeshellarg($source)
+            . ' --compress --mangle --comments ' . escapeshellarg('/^!/') . ' --output ' . escapeshellarg($dest) . ' 2>&1';
+        exec($command, $output, $code);
+        if ($code !== 0 || !is_file($dest) || filesize($dest) === 0) {
+            fwrite(STDERR, "terser не сработал:\n" . implode("\n", $output) . "\n");
+            exit(1);
+        }
+        return 'сжат terser: ' . filesize($source) . ' → ' . filesize($dest) . ' байт';
+    }
+    if (getenv('TIKHO_REQUIRE_MINIFY') === '1') {
+        fwrite(STDERR, "Для сборки релиза нужен terser: npm install -g terser@5.51.2\n");
+        exit(1);
+    }
+    copy($source, $dest);
+    return 'не сжат: нет terser (npm install -g terser@5.51.2)';
+}
+
 /** Версия продукта — из заголовка плагина WordPress. */
 function tikhoVersion(string $root): string
 {

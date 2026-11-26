@@ -7,6 +7,7 @@
 import functools
 import shutil
 import socket
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -32,7 +33,11 @@ class Demo(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         site = Path(cls.tmp.name) / 'tikho'  # на Pages страница живёт по адресу /tikho/
         shutil.copytree(ROOT / 'site', site)
-        shutil.copy(ROOT / 'src' / 'tikho.js', site / 'tikho.js')
+        if shutil.which('terser'):  # как при публикации на Pages — сжатый скрипт
+            subprocess.run(['terser', str(ROOT / 'src' / 'tikho.js'), '--compress', '--mangle', '--comments', '/^!/',
+                            '--output', str(site / 'tikho.js')], check=True)
+        else:
+            shutil.copy(ROOT / 'src' / 'tikho.js', site / 'tikho.js')
         shutil.copy(ROOT / 'docs' / 'images' / 'tikho-cover.png', site / 'tikho-cover.png')
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))

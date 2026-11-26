@@ -133,6 +133,7 @@ class TikhoInBrowser(unittest.TestCase):
         self.assertEqual(self.views(), [{'page': '/', 'val': 'entry', 'ch': 'ad', 'src': 'ya.ru', 'us': 'yandex',
                                          'um': 'cpc', 'uc': 'zima', 'test': 0, 'n': 1}])
         self.assertEqual(self.events().get(('early_call', 'до загрузки')), 1, 'вызов tikho() до загрузки скрипта')
+        self.wait_until(lambda: self.intake().get('ok') == 1, 'учёт приёма')
         self.assertEqual(self.intake().get('ok'), 1, 'просмотр и ранний вызов — одной отправкой')
 
         page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
@@ -141,7 +142,7 @@ class TikhoInBrowser(unittest.TestCase):
         self.wait_until(lambda: ('time', '30') in self.events(), 'время на странице: интервал 30–60 с')
         for step in ('s25', 's50', 's75', 's100'):
             self.assertEqual(self.events().get((step, '')), 1, step)
-        self.assertEqual(self.intake().get('via_b'), 2, 'две отправки: при открытии и при уходе')
+        self.wait_until(lambda: self.intake().get('via_b') == 2, 'две отправки: при открытии и при уходе')
         self.assertNotIn('via_f', self.intake())
 
     def test_visit_source_follows_visitor(self):

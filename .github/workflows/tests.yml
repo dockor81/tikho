@@ -77,6 +77,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: terser для сжатия скрипта
+        run: npm install -g terser@5.51.2
       - name: Playwright и Chromium
         run: |
           pip install playwright
@@ -91,6 +93,46 @@ jobs:
         run: python tests/skill/test_skill_scripts.py
       - name: Демо-страница для GitHub Pages
         run: python tests/site/test_demo.py
+
+  wordpress-old:
+    name: Плагин на WordPress 5.8 (PHP 7.4, MySQL 8.0)
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          extensions: mysqli, zip
+          coverage: none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: terser для сжатия скрипта
+        run: npm install -g terser@5.51.2
+      - name: Playwright и Chromium
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Плагин на самой старой поддерживаемой версии WordPress
+        env:
+          TIKHO_WP_VERSION: '5.8'
+          TIKHO_CF7_VERSION: '5.5.6'
+          TIKHO_WP_DB: mysql
+          TIKHO_MYSQL_HOST: 127.0.0.1
+          TIKHO_MYSQL_USER: root
+          TIKHO_MYSQL_PASSWORD: root
+          TIKHO_MYSQL_NAME: wordpress
+        run: python tests/wordpress/test_plugin.py
 
   apache:
     name: Приёмник на Apache (SQLite и MySQL)
@@ -112,6 +154,8 @@ jobs:
           php-version: '8.3'
           extensions: zip
           coverage: none
+      - name: terser для сжатия скрипта
+        run: npm install -g terser@5.51.2
       - name: Сборка приёмника
         run: php tools/build-receiver.php
       - name: Apache с PHP, как на обычном хостинге
@@ -150,7 +194,7 @@ jobs:
   build:
     name: Сборка архивов
     runs-on: ubuntu-latest
-    needs: [php, database, browser, apache, secrets]
+    needs: [php, database, browser, wordpress-old, apache, secrets]
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -158,7 +202,12 @@ jobs:
           php-version: '8.3'
           extensions: zip
           coverage: none
-      - run: |
+      - name: terser для сжатия скрипта
+        run: npm install -g terser@5.51.2
+      - name: Сборка архивов
+        env:
+          TIKHO_REQUIRE_MINIFY: '1'
+        run: |
           php tools/build-plugin.php
           php tools/build-receiver.php
       - uses: actions/upload-artifact@v4
