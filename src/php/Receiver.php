@@ -26,6 +26,9 @@ namespace Tikho;
  *   cap       — событий в отправке больше лимита, лишние отброшены (отправка записана);
  *   limit     — превышен лимит событий в час на сайт (защита от накрутки);
  *   dberr     — ошибка записи в базу.
+ *
+ * Отправки с верным проверочным ключом учитываются с приставкой test: (test:in, test:ok, test:ev…),
+ * чтобы проверка не смешивалась с рабочими цифрами и удалялась вместе с проверочными данными.
  */
 final class Receiver
 {
@@ -49,7 +52,15 @@ final class Receiver
     {
         $hour = intdiv($now, 3600) * 3600;
         $counts = ['in' => 1];
-        $status = $this->process($body, $userAgent, $origin, $hour, $counts);
+        $test = false;
+        $status = $this->process($body, $userAgent, $origin, $hour, $counts, $test);
+        if ($test) {
+            $prefixed = [];
+            foreach ($counts as $key => $n) {
+                $prefixed['test:' . $key] = $n;
+            }
+            $counts = $prefixed;
+        }
         try {
             $this->store->addIntake($hour, $counts);
         } catch (\Throwable $e) {
@@ -65,8 +76,11 @@ final class Receiver
         return $this->store->purge($before);
     }
 
-    /** @param array<string, int> $counts */
-    private function process(string $body, string $userAgent, string $origin, int $hour, array &$counts): int
+    /**
+     * @param array<string, int> $counts
+     * @param bool $test станет true, если у отправки верный проверочный ключ
+     */
+    private function process(string $body, string $userAgent, string $origin, int $hour, array &$counts, bool &$test): int
     {
         $config = $this->config;
 

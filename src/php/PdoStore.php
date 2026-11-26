@@ -195,7 +195,8 @@ final class PdoStore implements Store
 
     public function deleteTest(): int
     {
-        return (int) $this->pdo->exec('DELETE FROM ' . $this->hitsTable . ' WHERE test = 1');
+        return (int) $this->pdo->exec('DELETE FROM ' . $this->hitsTable . ' WHERE test = 1')
+            + (int) $this->pdo->exec('DELETE FROM ' . $this->intakeTable . " WHERE k LIKE 'test:%'");
     }
 
     private function transaction(callable $work): void

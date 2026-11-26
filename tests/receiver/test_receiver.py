@@ -233,9 +233,16 @@ class TikhoReceiver(unittest.TestCase):
         tester = self.page()
         tester.goto(self.site_url + '/?tikho_test=' + TEST_KEY)
         self.wait_until(lambda: self.events(1), 'проверочные данные')
+        self.wait_until(lambda: self.intake().get('test:ok'), 'проверочный учёт приёма')
+        report.reload()
+        text = report.inner_text('body')
+        self.assertIn('Что набрала проверка', text)
+        self.assertIn('Отправки', text)
         report.click('text=Удалить проверочные данные')
         self.assertIn('Проверочные данные удалены', report.inner_text('body'))
         self.assertEqual(self.events(1), {})
+        self.assertEqual([k for k in self.intake() if k.startswith('test:')], [], 'проверочный учёт приёма тоже удалён')
+        self.assertNotIn('Что набрала проверка', report.inner_text('body'))
 
     def test_export(self):
         page = self.page()

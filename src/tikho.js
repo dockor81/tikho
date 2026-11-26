@@ -175,6 +175,9 @@
 
   // Автоматический браузер (проверки, парсеры): только сигнал, без учёта посещения.
   // С проверочной ссылкой считается как проверочный визит — так работают автопроверки счётчика.
+  // Но только с обычной строкой браузера: «HeadlessChrome» приёмник отсеет как робота раньше,
+  // чем проверит ключ. В Playwright строку задают при запуске браузера (--user-agent), а не только
+  // для вкладки: отправки при уходе со страницы уходят уже без подмены.
   if (nav.webdriver && !testKey) {
     post({ v: 1, wd: 1, p: pagePath() });
     w.tikho = function () {};
@@ -368,6 +371,9 @@
   function download(link) {
     var url = parse(link.href);
     if (!url || !/^https?:$/.test(url.protocol)) return '';
+    // Имя из атрибута download точнее адреса: файл часто отдаётся по адресу без имени (/download/123).
+    var given = cut(link.getAttribute('download'), 100);
+    if (given) return given;
     var name = url.pathname.split('/').pop() || '';
     try {
       name = decodeURIComponent(name);

@@ -149,6 +149,20 @@ final class Admin
         echo '<h2>Проверка</h2><p>Откройте сайт по этой ссылке: счётчик заработает в этой вкладке до её закрытия, а записи будут помечены как проверочные. '
             . 'Работает в режимах «Проверка по ссылке» и «Включён». Выключить на этой вкладке — <code>?tikho_test=off</code>.</p>';
         echo '<p><input type="text" readonly class="large-text code" value="' . esc_attr($link) . '" onclick="this.select()"></p>';
+        try {
+            $config = Settings::config($s);
+            $from = (new \DateTimeImmutable('today', new \DateTimeZone($config->timezone())))->modify('-13 days')->getTimestamp();
+            $lines = Report::testLines((new Report($config, Plugin::store()))->testSummary($from, time() + HOUR_IN_SECONDS));
+        } catch (\Throwable $e) {
+            $lines = [];
+        }
+        if ($lines === []) {
+            echo '<p><i>Проверочных данных за 14 дней нет.</i></p>';
+        } else {
+            echo '<p>Что набрала проверка за 14 дней (в цифрах ниже её нет):</p>';
+            self::table(['Проверка', 'Сколько'], $lines);
+            echo '<p></p>';
+        }
         self::formStart('purge_test', 'display:inline-block;margin-right:8px');
         submit_button('Удалить проверочные данные', 'secondary', 'submit', false);
         echo '</form>';

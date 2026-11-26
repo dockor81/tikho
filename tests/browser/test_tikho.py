@@ -184,12 +184,13 @@ class TikhoInBrowser(unittest.TestCase):
         page = self.page()
         page.goto(self.base + '/')
         self.wait_until(lambda: ('view', 'entry') in self.events(), 'просмотр')
-        for selector in ('#phone', '#mail', '#tg', '#wa', '#file', '#custom-inner',
+        for selector in ('#phone', '#mail', '#tg', '#wa', '#file', '#file-rest', '#custom-inner',
                          '#send', '#find', '#send-ignored', '#tg-footer'):
             page.click(selector)
         expected = {
             ('phone', '1234'): 1, ('email', ''): 1, ('messenger', 'telegram'): 1,
-            ('messenger', 'whatsapp'): 1, ('download', 'прайс.pdf'): 1, ('callback', 'шапка'): 1,
+            ('messenger', 'whatsapp'): 1, ('download', 'прайс.pdf'): 1, ('download', 'katalog-2026.pdf'): 1,
+            ('callback', 'шапка'): 1,
             ('form', 'request'): 1,
         }
         self.wait_until(lambda: all(self.events().get(k) == n for k, n in expected.items()), 'все обращения')

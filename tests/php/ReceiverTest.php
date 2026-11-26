@@ -176,9 +176,18 @@ return [
             ksort($byTest);
             same([0 => 1, 1 => 2], $byTest, "$driver: проверочные записи помечены test=1");
             same(1, count(hitsOf($store, false)), "$driver: в обычной выгрузке проверочных нет");
-            same(1, $store->deleteTest(), "$driver: удалена одна строка проверочных");
+            same([
+                'ev' => 1, 'in' => 4, 'notest' => 2, 'off' => 1, 'ok' => 1,
+                'test:ev' => 2, 'test:in' => 2, 'test:ok' => 2, 'test:via_b' => 2, 'via_b' => 1,
+            ], intakeOf($store), "$driver: проверочные отправки — отдельными строками учёта приёма");
+            $test = (new Report(config(), $store))->testSummary(moment(0, 0), moment(23, 59));
+            same(['view' => 2], $test['events'], "$driver: сводка проверки");
+            same([2, 2], [$test['received'], $test['recorded']]);
+            same(['Визиты', '0'], Report::testLines($test)[0], 'входов среди проверочных просмотров нет');
+            same(5, $store->deleteTest(), "$driver: удалены строка проверочных записей и четыре строки проверочного учёта приёма");
             same(1, count(hitsOf($store, true)), "$driver: обычные остались");
-            same(['ev' => 3, 'in' => 6, 'notest' => 2, 'off' => 1, 'ok' => 3, 'via_b' => 3], intakeOf($store), $driver);
+            same(['ev' => 1, 'in' => 4, 'notest' => 2, 'off' => 1, 'ok' => 1, 'via_b' => 1], intakeOf($store), "$driver: рабочий учёт приёма не тронут");
+            same([], Report::testLines((new Report(config(), $store))->testSummary(moment(0, 0), moment(23, 59))), 'после удаления сводка пуста');
         }
     },
 

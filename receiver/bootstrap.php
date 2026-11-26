@@ -201,12 +201,16 @@ final class App
                 $store->deleteTest();
                 $page->notice('Проверочные данные удалены.');
             }
-            $data = (new Report($config, $store))->dashboard(14, time());
+            $report = new Report($config, $store);
+            $data = $report->dashboard(14, time());
+            $timezone = new \DateTimeZone($config->timezone());
+            $from = (new \DateTimeImmutable('today', $timezone))->modify('-13 days')->getTimestamp();
+            $testLines = Report::testLines($report->testSummary($from, time() + 3600));
         } catch (\Throwable $e) {
             $page->setup('Не удалось открыть базу: ' . $e->getMessage(), self::checks($settings));
             return;
         }
-        $page->dashboard($config, $data, self::publicUrl($settings, 'load.php'), $key, self::checks($settings));
+        $page->dashboard($config, $data, self::publicUrl($settings, 'load.php'), $key, self::checks($settings), $testLines);
     }
 
     /** Адрес файла приёмника без протокола: //домен/папка/файл. */
@@ -332,7 +336,7 @@ final class Page
      * @param array<string, mixed> $data результат Report::dashboard
      * @param list<array{0: bool, 1: string}> $checks
      */
-    public function dashboard(Config $config, array $data, string $script, string $key, array $checks): void
+    public function dashboard(Config $config, array $data, string $script, string $key, array $checks, array $testLines = []): void
     {
         $modes = [Config::MODE_OFF => 'выключен', Config::MODE_TEST => 'проверка по ссылке', Config::MODE_ON => 'включён для всех посетителей'];
         $this->start('Отчёт');
@@ -347,6 +351,10 @@ final class Page
         $hosts = $config->allowedHosts();
         if ($hosts !== []) {
             echo '<p>Проверочная ссылка: <code>' . self::e('https://' . $hosts[0] . '/?tikho_test=' . $config->testKey()) . '</code> — счётчик заработает в этой вкладке до её закрытия, записи будут помечены как проверочные.</p>';
+        }
+        if ($testLines !== []) {
+            echo '<h2>Что набрала проверка</h2><p>За 14 дней. В цифрах ниже проверочных данных нет.</p>';
+            $this->table(['Проверка', 'Сколько'], $testLines);
         }
 
         $date = static function (string $day): string {

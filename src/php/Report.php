@@ -12,6 +12,11 @@ final class Report
     public const DAY_METRICS = ['visits', 'view', 'form', 'phone', 'messenger', 'email', 'download', 'custom'];
     /** Обращения: целевые действия посетителя. */
     public const LEADS = ['form', 'phone', 'messenger', 'email'];
+    /** Названия событий для отчётов. */
+    public const EVENT_LABELS = [
+        'view' => 'Просмотры', 'form' => 'Заявки', 'phone' => 'Звонки', 'messenger' => 'Мессенджеры',
+        'email' => 'Почта', 'download' => 'Скачивания', 'custom' => 'Свои события',
+    ];
     /** Учёт приёма по дням: other — прочие отказы. */
     public const INTAKE_METRICS = ['in', 'ok', 'bot', 'wd', 'other', 'via_f', 'limit'];
 
@@ -57,16 +62,7 @@ final class Report
      */
     public function summary(int $from, int $to, bool $withTest = false): array
     {
-        $events = [];
-        $channels = [];
-        foreach ($this->store->sum($from, $to, $withTest, ['ev', 'val', 'ch']) as $row) {
-            $ev = (string) $row['ev'];
-            $events[$ev] = ($events[$ev] ?? 0) + (int) $row['n'];
-            if ($ev === 'view' && $row['val'] === 'entry') {
-                $ch = (string) $row['ch'];
-                $channels[$ch] = ($channels[$ch] ?? 0) + (int) $row['n'];
-            }
-        }
+        [$events, $channels] = self::eventsAndVisits($this->store->sum($from, $to, $withTest, ['ev', 'val', 'ch']));
         $intake = [];
         foreach ($this->store->intake($from, $to) as $row) {
             $intake[$row['k']] = ($intake[$row['k']] ?? 0) + $row['n'];
@@ -75,6 +71,83 @@ final class Report
         arsort($channels);
         arsort($intake);
         return ['events' => $events, 'visits_by_channel' => $channels, 'intake' => $intake];
+    }
+
+    /**
+     * Что набрала проверка: только проверочные записи и проверочный учёт приёма (test:…).
+     * Нужна в режиме проверки — обычные отчёты проверочные записи не показывают.
+     *
+     * @return array{events: array<string, int>, visits_by_channel: array<string, int>, received: int, recorded: int}
+     */
+    public function testSummary(int $from, int $to): array
+    {
+        $rows = array_filter($this->store->sum($from, $to, true, ['test', 'ev', 'val', 'ch']), static function (array $row): bool {
+            return (int) $row['test'] === 1;
+        });
+        [$events, $channels] = self::eventsAndVisits($rows);
+        $received = 0;
+        $recorded = 0;
+        foreach ($this->store->intake($from, $to) as $row) {
+            $received += $row['k'] === 'test:in' ? $row['n'] : 0;
+            $recorded += $row['k'] === 'test:ok' ? $row['n'] : 0;
+        }
+        arsort($channels);
+        return ['events' => $events, 'visits_by_channel' => $channels, 'received' => $received, 'recorded' => $recorded];
+    }
+
+    /**
+     * Строки для показа сводки проверки: [название, значение]. Пусто — проверочных данных нет.
+     *
+     * @param array{events: array<string, int>, visits_by_channel: array<string, int>, received: int, recorded: int} $test
+     * @return list<array{0: string, 1: string}>
+     */
+    public static function testLines(array $test): array
+    {
+        if ($test['events'] === [] && $test['received'] === 0) {
+            return [];
+        }
+        $lines = [];
+        $visits = array_sum($test['visits_by_channel']);
+        $channels = [];
+        foreach ($test['visits_by_channel'] as $ch => $n) {
+            $channels[] = (Channel::LABELS[$ch] ?? $ch) . ' — ' . $n;
+        }
+        $lines[] = ['Визиты', $visits . ($channels !== [] ? ' (' . implode(', ', $channels) . ')' : '')];
+        $custom = 0;
+        foreach ($test['events'] as $ev => $n) {
+            if (!in_array($ev, Batch::BUILT_IN, true)) {
+                $custom += $n;
+            }
+        }
+        foreach (self::EVENT_LABELS as $ev => $label) {
+            $n = $ev === 'custom' ? $custom : ($test['events'][$ev] ?? 0);
+            if ($n > 0) {
+                $lines[] = [$label, (string) $n];
+            }
+        }
+        $lines[] = ['Отправки', 'дошло ' . $test['received'] . ', записано ' . $test['recorded']];
+        return $lines;
+    }
+
+    /**
+     * События (сумма по событию) и визиты по каналам (просмотры-входы) из строк sum().
+     *
+     * @param iterable<array<string, int|string>> $rows
+     * @return array{0: array<string, int>, 1: array<string, int>}
+     */
+    private static function eventsAndVisits(iterable $rows): array
+    {
+        $events = [];
+        $channels = [];
+        foreach ($rows as $row) {
+            $ev = (string) $row['ev'];
+            $events[$ev] = ($events[$ev] ?? 0) + (int) $row['n'];
+            if ($ev === 'view' && $row['val'] === 'entry') {
+                $ch = (string) $row['ch'];
+                $channels[$ch] = ($channels[$ch] ?? 0) + (int) $row['n'];
+            }
+        }
+        return [$events, $channels];
     }
 
     /**

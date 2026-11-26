@@ -155,7 +155,8 @@ final class WpdbStore implements Store
 
     public function deleteTest(): int
     {
-        return (int) $this->run('DELETE FROM ' . $this->hitsTable . ' WHERE test = 1');
+        return (int) $this->run('DELETE FROM ' . $this->hitsTable . ' WHERE test = 1')
+            + (int) $this->run('DELETE FROM ' . $this->intakeTable . " WHERE k LIKE 'test:%'");
     }
 
     /** @return int|bool */
