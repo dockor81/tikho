@@ -13,6 +13,7 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -240,6 +241,25 @@ require_once ABSPATH . 'wp-settings.php';
         self.assertEqual(self.events(), {}, 'в обычной статистике пусто')
         self.assertNotIn('notest', self.intake(), 'лишних отправок нет')
 
+    def test_02a_test_summary_in_admin(self):
+        key = self.save_settings(mode='test')['test_key']
+        visitor = self.page()
+        visitor.goto(self.base + '/?tikho_test=' + key + '&utm_source=test&utm_medium=cpc')
+        visitor.click('text=Пример страницы') if visitor.locator('text=Пример страницы').count() else None
+        self.wait_until(lambda: self.events(1).get(('view', 'entry')) == 1, 'проверочный визит')
+        self.wait_until(lambda: self.intake().get('test:ok'), 'проверочный учёт приёма')
+        self.assertNotIn('in', self.intake(), 'рабочий учёт приёма не тронут')
+        admin = self.page(admin=True)
+        admin.goto(self.base + '/wp-admin/admin.php?page=tikho')
+        text = admin.inner_text('.wrap')
+        self.assertIn('Что набрала проверка за 14 дней', text)
+        self.assertIn('Реклама — 1', text)
+        admin.click('text=Удалить проверочные данные')
+        admin.wait_for_selector('.notice-success')
+        self.assertEqual(self.events(1), {})
+        self.assertEqual([k for k in self.intake() if k.startswith('test:')], [])
+        self.assertIn('Проверочных данных за 14 дней нет', admin.inner_text('.wrap'))
+
     def test_03_fast_receiver(self):
         page = self.page()
         page.goto(self.base + '/')
@@ -370,6 +390,19 @@ require_once ABSPATH . 'wp-settings.php';
         log = self.debug_log.read_text(encoding='utf-8') if self.debug_log.exists() else ''
         ours = [line for line in log.splitlines() if 'tikho' in line.lower()]
         self.assertEqual(ours, [], 'в журнале WordPress нет предупреждений плагина')
+
+    def test_12_skill_check_script(self):
+        page = self.page()
+        page.goto(self.base + '/')
+        self.wait_until(lambda: ('view', 'entry') in self.events(), 'визит для проверки скриптом скилла')
+        env = {k: v for k, v in os.environ.items() if k != 'TIKHO_EXPORT_KEY'}
+        env['TIKHO_EXPORT_KEY'] = self.initial['settings']['export_key']
+        result = subprocess.run([sys.executable, '-I', str(ROOT / 'skills' / 'tikho' / 'scripts' / 'tikho_check.py'),
+                                 '--site', self.base, '--days', '1'], capture_output=True, text=True, env=env, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Скрипт на месте (wordpress): включён для всех. Приём: /wp-content/plugins/tikho/receive.php', result.stdout)
+        self.assertIn('Записано 1 из 1 отправок', result.stdout)
+        self.assertIn('?rest_route=/tikho/v1/export', result.stdout, 'без красивых ссылок выгрузка найдена через rest_route')
 
     def test_99_uninstall(self):
         result = self.php("""

@@ -87,6 +87,8 @@ jobs:
         run: python tests/receiver/test_receiver.py
       - name: Плагин в WordPress (свежие WordPress и Contact Form 7 с wordpress.org)
         run: python tests/wordpress/test_plugin.py
+      - name: Скрипты скилла для Claude Code
+        run: python tests/skill/test_skill_scripts.py
 
   secrets:
     name: Поиск ключей и паролей
