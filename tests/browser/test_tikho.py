@@ -248,6 +248,7 @@ class TikhoInBrowser(unittest.TestCase):
         page.goto(self.base + '/')
         self.wait_until(lambda: self.intake().get('notest') == 1, 'отказ без ключа: одна отправка')
         page.goto(self.base + '/?tikho_test=proverka')
+        page.wait_for_function('!location.search.includes("tikho_test")')  # ключ убран из адресной строки
         page.goto(self.base + '/about')
         self.wait_until(lambda: len(self.views()) == 2, 'два проверочных просмотра')
         self.assertTrue(all(v['test'] == 1 for v in self.views()), 'помечены как проверочные')

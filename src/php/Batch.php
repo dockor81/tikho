@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tikho;
 
+defined('TIKHO_CORE') || exit;
+
 /**
  * Одна отправка со страницы после проверки. Всё, что не прошло проверку, отбрасывается.
  *
@@ -46,7 +48,7 @@ final class Batch
     {
         $b = new self();
 
-        $page = is_string($data['p'] ?? null) ? Text::clean($data['p'], 255) : '';
+        $page = is_string($data['p'] ?? null) ? Text::mask(Text::clean($data['p'], 255)) : '';
         $b->page = ($page !== '' && $page[0] === '/') ? $page : '/';
 
         $ref = is_string($data['r'] ?? null) ? strtolower(Text::clean($data['r'], 100)) : '';
@@ -62,7 +64,7 @@ final class Batch
         if (isset($data['u']) && is_array($data['u'])) {
             for ($i = 0; $i < 5; $i++) {
                 $value = $data['u'][$i] ?? '';
-                $b->utm[$i] = is_string($value) ? Text::clean($value, 100) : '';
+                $b->utm[$i] = is_string($value) ? Text::mask(Text::clean($value, 100)) : '';
             }
         }
 
@@ -93,6 +95,9 @@ final class Batch
         $name = $item[0];
         $raw = $item[1] ?? '';
         $value = (is_string($raw) || is_int($raw)) ? Text::clean((string) $raw, 100) : '';
+        if (!in_array($name, ['phone', 'time', 'messenger'], true)) {
+            $value = Text::mask($value); // имена файлов, форм и свои значения — без личных данных
+        }
 
         switch ($name) {
             case 'view':

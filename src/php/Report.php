@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tikho;
 
+defined('TIKHO_CORE') || exit;
+
 /**
  * Выгрузка и сводка. Время показывается в часовом поясе из настроек.
  */

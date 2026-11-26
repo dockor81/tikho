@@ -45,6 +45,13 @@
     return conf[name] == null ? data[name] : String(conf[name]);
   }
   var endpoint = option('endpoint');
+  // Адрес приёма без «/» в начале (так его отдаёт load.php приёмника) — рядом с самим скриптом,
+  // а не из заголовков запроса: так его нельзя подменить через кэширующий прокси.
+  if (endpoint && !/^(https?:)?\/\//i.test(endpoint) && endpoint.charAt(0) !== '/' && script && script.src) {
+    try {
+      endpoint = new URL(endpoint, script.src).href;
+    } catch (e) { /* оставляем как есть */ }
+  }
 
   var VISIT_KEY = 'tikho_visit';
   var VISIT_TTL = 30 * 60 * 1000; // визит заканчивается после 30 минут без просмотров
@@ -163,6 +170,14 @@
       }
     } catch (e) {
       if (key === 'off') key = '';
+    }
+    // Ключ из адресной строки убираем: иначе он осядет в Метрике, журналах сервера и истории браузера.
+    if (match && w.history && w.history.replaceState) {
+      try {
+        var clean = new URL(loc.href);
+        clean.searchParams.delete('tikho_test');
+        w.history.replaceState(w.history.state, '', clean.pathname + clean.search + clean.hash);
+      } catch (e) { /* не страшно */ }
     }
     key = cut(key, 64);
     if (key && w.console && console.info) {

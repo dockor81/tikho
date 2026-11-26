@@ -1,5 +1,6 @@
 # Релиз: когда в репозиторий приходит метка версии (например, v1.0.0), GitHub проверяет код,
 # собирает архивы плагина и приёмника и создаёт ЧЕРНОВИК релиза. Опубликовать его — отдельное решение.
+# Действия закреплены точными версиями (хеш коммита): у задания есть право менять релизы.
 name: Релиз
 
 on:
@@ -14,8 +15,8 @@ jobs:
     name: Черновик релиза
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.3'
           extensions: pdo_sqlite, zip

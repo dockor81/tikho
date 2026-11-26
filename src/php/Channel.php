@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tikho;
 
+defined('TIKHO_CORE') || exit;
+
 /**
  * Канал визита: по UTM-меткам, признаку рекламного клика, иначе по домену, с которого пришли.
  */

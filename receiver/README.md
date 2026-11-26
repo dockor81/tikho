@@ -68,7 +68,8 @@ Tilda не выполняет PHP, поэтому приёмнику нужен 
 `bootstrap.php` и папку `data` с базой. На nginx добавьте в настройки сайта:
 
 ```nginx
-location ~ ^/папка/(config|config\.sample|bootstrap)\.php$ { deny all; }
+location ~ ^/папка/(config[^/]*|bootstrap\.php)$ { deny all; }
+location ~ ^/папка/.*(\.(sqlite3?|db|bak|old|orig|save|swp|log)|~)$ { deny all; }
 location ^~ /папка/data/ { deny all; }
 location ^~ /папка/core/ { deny all; }
 ```
@@ -87,7 +88,7 @@ location ^~ /папка/core/ { deny all; }
 | `load.php` | Скрипт для страниц сайта, вместе с настройками и режимом |
 | `receive.php` | Приём отправок со страниц |
 | `report.php` | Цифры за 14 дней, учёт приёма, проверка установки. Вход по ключу выгрузки |
-| `export.php` | Выгрузка JSON для дашборда: `?from=ГГГГ-ММ-ДД&to=ГГГГ-ММ-ДД`, ключ — заголовок `X-Tikho-Key` или параметр `key`; `format=summary` — сводка, `test=1` — с проверкой. Подробно — в docs/install.md репозитория, раздел «Выгрузка» |
+| `export.php` | Выгрузка JSON для дашборда: `?from=ГГГГ-ММ-ДД&to=ГГГГ-ММ-ДД`, ключ — заголовок `X-Tikho-Key` или параметр `key` (параметр оседает в журналах сервера и прокси — по возможности передавайте заголовком); `format=summary` — сводка, `test=1` — с проверкой. Подробно — в docs/install.md репозитория, раздел «Выгрузка» |
 | `config.php` | Ваши настройки (образец — `config.sample.php`) |
 | `core/`, `tikho.js` | Сам счётчик |
 

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tikho;
 
+defined('TIKHO_CORE') || exit;
+
 /**
  * Настройки счётчика. Неверные значения молча заменяются значениями по умолчанию,
  * чтобы опечатка в настройках не останавливала приём.
@@ -34,8 +36,11 @@ final class Config
         'bots' => self::DEFAULT_BOTS,
         'max_events' => 50,
         'max_body' => 16384,
-        // Защита от накрутки: не больше стольких событий в час на весь сайт. 0 — без ограничения.
-        'max_per_hour' => 20000,
+        // Защита от накрутки: не больше стольких НОВЫХ строк счётчиков в час. Повторы уже известных строк
+        // считаются всегда, сверх потолка новые значения сводятся в «(другое)». 0 — без ограничения.
+        // Час входит в строку, поэтому и обычный просмотр создаёт за час до 5–6 новых строк (вход, прокрутка, время):
+        // 10 000 — запас примерно на 1500–3000 просмотров в час.
+        'max_new_rows' => 10000,
         // Если список не пуст, приём только со страниц этих сайтов (по заголовку Origin).
         'allowed_hosts' => [],
         // Свои события: tikho('имя') и data-tikho-event.
@@ -68,7 +73,7 @@ final class Config
         $v['retention_days'] = self::intIn($values['retention_days'] ?? null, 1, 3650, $v['retention_days']);
         $v['max_events'] = self::intIn($values['max_events'] ?? null, 1, 200, $v['max_events']);
         $v['max_body'] = self::intIn($values['max_body'] ?? null, 1024, 65536, $v['max_body']);
-        $v['max_per_hour'] = self::intIn($values['max_per_hour'] ?? null, 0, 10_000_000, $v['max_per_hour']);
+        $v['max_new_rows'] = self::intIn($values['max_new_rows'] ?? null, 0, 1_000_000, $v['max_new_rows']);
 
         if (array_key_exists('bots', $values)) {
             $v['bots'] = self::words($values['bots'], 100);
@@ -130,9 +135,9 @@ final class Config
         return $this->values['max_body'];
     }
 
-    public function maxPerHour(): int
+    public function maxNewRows(): int
     {
-        return $this->values['max_per_hour'];
+        return $this->values['max_new_rows'];
     }
 
     /** @return list<string> */

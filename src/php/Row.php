@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tikho;
 
+defined('TIKHO_CORE') || exit;
+
 /**
  * Строка счётчика: набор признаков (Store::COLUMNS) и число n.
  */

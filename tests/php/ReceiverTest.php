@@ -59,6 +59,16 @@ final class BrokenStore implements Store
         return 0;
     }
 
+    public function existingKeys(array $keys): array
+    {
+        return [];
+    }
+
+    public function intakeKeysCount(int $hour, string $prefix): int
+    {
+        return 0;
+    }
+
     public function hits(int $from, int $to, bool $withTest): array
     {
         return [];
@@ -113,7 +123,7 @@ return [
             foreach ($view as $value) {
                 ok(strpos((string) $value, 'Mozilla') === false, 'строка браузера не сохраняется');
             }
-            same(['ev' => 2, 'in' => 1, 'ok' => 1, 'via_b' => 1], intakeOf($store), $driver);
+            same(['ev' => 2, 'in' => 1, 'ok' => 1, 'rows' => 2, 'via_b' => 1], intakeOf($store), $driver);
         }
     },
 
@@ -177,16 +187,16 @@ return [
             same([0 => 1, 1 => 2], $byTest, "$driver: проверочные записи помечены test=1");
             same(1, count(hitsOf($store, false)), "$driver: в обычной выгрузке проверочных нет");
             same([
-                'ev' => 1, 'in' => 4, 'notest' => 2, 'off' => 1, 'ok' => 1,
-                'test:ev' => 2, 'test:in' => 2, 'test:ok' => 2, 'test:via_b' => 2, 'via_b' => 1,
+                'ev' => 1, 'in' => 4, 'notest' => 2, 'off' => 1, 'ok' => 1, 'rows' => 1,
+                'test:ev' => 2, 'test:in' => 2, 'test:ok' => 2, 'test:rows' => 1, 'test:via_b' => 2, 'via_b' => 1,
             ], intakeOf($store), "$driver: проверочные отправки — отдельными строками учёта приёма");
             $test = (new Report(config(), $store))->testSummary(moment(0, 0), moment(23, 59));
             same(['view' => 2], $test['events'], "$driver: сводка проверки");
             same([2, 2], [$test['received'], $test['recorded']]);
             same(['Визиты', '0'], Report::testLines($test)[0], 'входов среди проверочных просмотров нет');
-            same(5, $store->deleteTest(), "$driver: удалены строка проверочных записей и четыре строки проверочного учёта приёма");
+            same(6, $store->deleteTest(), "$driver: удалены строка проверочных записей и пять строк проверочного учёта приёма");
             same(1, count(hitsOf($store, true)), "$driver: обычные остались");
-            same(['ev' => 1, 'in' => 4, 'notest' => 2, 'off' => 1, 'ok' => 1, 'via_b' => 1], intakeOf($store), "$driver: рабочий учёт приёма не тронут");
+            same(['ev' => 1, 'in' => 4, 'notest' => 2, 'off' => 1, 'ok' => 1, 'rows' => 1, 'via_b' => 1], intakeOf($store), "$driver: рабочий учёт приёма не тронут");
             same([], Report::testLines((new Report(config(), $store))->testSummary(moment(0, 0), moment(23, 59))), 'после удаления сводка пуста');
         }
     },
@@ -198,7 +208,7 @@ return [
             same(204, $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, 'https://www.example.org', $t));
             same(403, $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, 'https://other.example', $t));
             same(204, $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', $t), 'без заголовка Origin пропускаем');
-            same(['ev' => 2, 'in' => 3, 'ok' => 2, 'origin' => 1, 'via_b' => 2], intakeOf($store), $driver);
+            same(['ev' => 2, 'in' => 3, 'ok' => 2, 'origin' => 1, 'rows' => 1, 'via_b' => 2], intakeOf($store), $driver);
         }
     },
 
@@ -207,22 +217,56 @@ return [
             $receiver = new Receiver(config(['max_events' => 3]), $store);
             same(204, $receiver->handle(body(['m' => 'f', 'e' => array_fill(0, 5, ['s25'])]), CHROME_WINDOWS, '', moment()));
             same(3, hitsOf($store)[0]['n'], $driver);
-            same(['cap' => 1, 'ev' => 3, 'in' => 1, 'ok' => 1, 'via_f' => 1], intakeOf($store), $driver);
+            same(['cap' => 1, 'ev' => 3, 'in' => 1, 'ok' => 1, 'rows' => 1, 'via_f' => 1], intakeOf($store), $driver);
         }
     },
 
-    'лимит событий в час на сайт' => function (): void {
+    'потолок новых строк: повторы считаются всегда, новое сверх потолка — в «(другое)»' => function (): void {
         foreach (stores() as $driver => $store) {
-            $receiver = new Receiver(config(['max_per_hour' => 3]), $store);
-            same(204, $receiver->handle(body(['e' => [['view'], ['s25']]]), CHROME_WINDOWS, '', moment(12, 10)));
-            same(429, $receiver->handle(body(['e' => [['view'], ['s25']]]), CHROME_WINDOWS, '', moment(12, 20)), "$driver: 2 + 2 > 3");
-            same(204, $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', moment(12, 30)), "$driver: 2 + 1 = 3");
-            same(204, $receiver->handle(body(['e' => [['view'], ['s25']]]), CHROME_WINDOWS, '', moment(13, 5)), "$driver: новый час");
-            $limited = 0;
-            foreach ($store->intake(moment(0, 0), moment(23, 59)) as $row) {
-                $limited += $row['k'] === 'limit' ? $row['n'] : 0;
+            $receiver = new Receiver(config(['max_new_rows' => 2]), $store);
+            $t = moment(12, 10);
+            same(204, $receiver->handle(body(['p' => '/', 'e' => [['view', 'entry'], ['download', 'a.pdf']]]), CHROME_WINDOWS, '', $t));
+            // Потолок 2 исчерпан. Накрутка уникальными файлами не отклоняется, а сводится в одну строку.
+            for ($i = 0; $i < 30; $i++) {
+                same(204, $receiver->handle(body(['p' => '/x' . $i, 'e' => [['download', 'f' . $i . '.pdf']]]), CHROME_WINDOWS, '', $t), "$driver: без отказа");
             }
-            same(1, $limited, $driver);
+            // Настоящий посетитель на известной странице считается как обычно.
+            same(204, $receiver->handle(body(['p' => '/', 'e' => [['view', 'entry']]]), CHROME_WINDOWS, '', $t));
+            $rows = hitsOf($store);
+            same(3, count($rows), "$driver: строк всего 3 — две настоящие и одна «(другое)»");
+            $byKey = [];
+            foreach ($rows as $r) {
+                $byKey[$r['ev'] . '|' . $r['val'] . '|' . $r['page']] = $r['n'];
+            }
+            same(2, $byKey['view|entry|/'], "$driver: повтор известной строки посчитан");
+            same(30, $byKey['download|(другое)|(другое)'], "$driver: накрутка сведена в одну строку");
+            $intake = intakeOf($store);
+            same([2, 30], [$intake['rows'], $intake['limit']], "$driver: учёт приёма показывает сведённое");
+            // Новый час — новый потолок.
+            $receiver->handle(body(['p' => '/new', 'e' => [['view', 'entry']]]), CHROME_WINDOWS, '', moment(13, 5));
+            same(1, $store->hits(moment(13, 0) - 56, moment(14, 0), false)[0]['n']);
+            same('/new', $store->hits(moment(13, 0) - 56, moment(14, 0), false)[0]['page']);
+        }
+    },
+
+    'имён роботов и страниц автоматических браузеров за час — не больше 20' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $receiver = new Receiver(config(), $store);
+            $t = moment();
+            for ($i = 0; $i < 25; $i++) {
+                $receiver->handle(body(['e' => [['view']]]), 'Mozilla/5.0 (compatible; Fake' . $i . 'Bot/1.0)', '', $t);
+                $receiver->handle(body(['wd' => 1, 'p' => '/random-' . $i]), CHROME_WINDOWS, '', $t);
+            }
+            $intake = intakeOf($store);
+            $bots = array_filter(array_keys($intake), static function ($k) { return strpos($k, 'bot:') === 0; });
+            $pages = array_filter(array_keys($intake), static function ($k) { return strpos($k, 'wdp:') === 0; });
+            same(21, count($bots), "$driver: 20 имён и bot:other");
+            same(5, $intake['bot:other'], $driver);
+            same(21, count($pages), "$driver: 20 страниц и wdp:other");
+            same(25, $intake['wd'], "$driver: все автоматические браузеры посчитаны");
+            // Известное имя продолжает считаться отдельно.
+            $receiver->handle(body(['e' => [['view']]]), 'Mozilla/5.0 (compatible; Fake0Bot/1.0)', '', $t);
+            same(2, intakeOf($store)['bot:fake0bot'], $driver);
         }
     },
 
@@ -239,7 +283,7 @@ return [
             $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', moment(10, 0, 22));
             $receiver->handle(body(['e' => [['view']]]), CHROME_WINDOWS, '', moment(10, 0, 24));
             $removed = $receiver->cleanup(moment(12, 0, 25));
-            same(5, $removed, "$driver: за 22-е — строка событий и четыре строки учёта приёма (in, ok, ev, via_b)");
+            same(6, $removed, "$driver: за 22-е — строка событий и пять строк учёта приёма (in, ok, ev, rows, via_b)");
             same(1, count($store->hits(moment(0, 0, 1), moment(0, 0, 30), true)), $driver);
         }
     },

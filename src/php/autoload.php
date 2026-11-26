@@ -4,6 +4,9 @@
  */
 declare(strict_types=1);
 
+// Метка «основа подключена правильно»: файлы классов без неё ничего не делают (защита от прямого вызова).
+defined('TIKHO_CORE') || define('TIKHO_CORE', true);
+
 spl_autoload_register(static function (string $class): void {
     if (strpos($class, 'Tikho\\') !== 0) {
         return;

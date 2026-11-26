@@ -1,6 +1,6 @@
 # Служебные файлы приёмника не отдаются наружу (Apache). Для nginx — см. README.md.
 Options -Indexes
-<FilesMatch "^(config|config\.sample|bootstrap)\.php$">
+<FilesMatch "^(config.*|bootstrap\.php)$|\.(sqlite3?|db|bak|old|orig|save|swp|log)$|~$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

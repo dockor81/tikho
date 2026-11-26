@@ -101,6 +101,25 @@ final class WpdbStore implements Store
         $this->run($this->db->prepare($sql, $values));
     }
 
+    public function existingKeys(array $keys): array
+    {
+        if ($keys === []) {
+            return [];
+        }
+        $sql = 'SELECT k FROM ' . $this->hitsTable . ' WHERE k IN (' . implode(', ', array_fill(0, count($keys), '%s')) . ')';
+        $found = $this->db->get_col($this->db->prepare($sql, array_values($keys))); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+        return array_map('strval', is_array($found) ? $found : []);
+    }
+
+    public function intakeKeysCount(int $hour, string $prefix): int
+    {
+        return (int) $this->db->get_var($this->db->prepare(
+            'SELECT COUNT(*) FROM ' . $this->intakeTable . ' WHERE hr = %d AND k LIKE %s',
+            $hour,
+            $this->db->esc_like($prefix) . '%'
+        ));
+    }
+
     public function intakeCount(int $hour, string $key): int
     {
         return (int) $this->db->get_var($this->db->prepare(

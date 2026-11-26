@@ -12,7 +12,7 @@ return [
         same('test', $c->mode(), 'после установки — режим проверки');
         same('Europe/Moscow', $c->timezone());
         same(400, $c->retentionDays());
-        same(20000, $c->maxPerHour(), 'защита от накрутки: 20 000 событий в час');
+        same(10000, $c->maxNewRows(), 'защита от накрутки: 10 000 новых строк в час');
         same(Config::DEFAULT_BOTS, $c->bots());
         same([], $c->allowedHosts());
         ok($c->customEvents(), 'свои события включены');
@@ -23,9 +23,9 @@ return [
     'неверные значения заменяются значениями по умолчанию' => function (): void {
         $c = new Config([
             'mode' => 'maybe', 'timezone' => 'Mars/Olympus', 'retention_days' => 0,
-            'max_events' => 'много', 'max_body' => 10, 'max_per_hour' => -5,
+            'max_events' => 'много', 'max_body' => 10, 'max_new_rows' => -5,
         ]);
-        same(20000, $c->maxPerHour());
+        same(10000, $c->maxNewRows());
         same('test', $c->mode());
         same('Europe/Moscow', $c->timezone());
         same(400, $c->retentionDays());
@@ -37,9 +37,9 @@ return [
         $c = new Config([
             'mode' => 'on', 'timezone' => 'Asia/Yekaterinburg', 'retention_days' => '30',
             'bots' => "bot\nSpider\n\nbot\n123", 'allowed_hosts' => 'www.Example.org, shop.example.org',
-            'custom_events' => '', 'max_per_hour' => '0',
+            'custom_events' => '', 'max_new_rows' => '0',
         ]);
-        same(0, $c->maxPerHour(), '0 — без ограничения');
+        same(0, $c->maxNewRows(), '0 — без ограничения');
         same('on', $c->mode());
         same('Asia/Yekaterinburg', $c->timezone());
         same(30, $c->retentionDays());

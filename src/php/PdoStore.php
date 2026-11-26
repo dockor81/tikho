@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tikho;
 
+defined('TIKHO_CORE') || exit;
+
 /**
  * Хранилище на PDO: SQLite (файл на обычном хостинге) или MySQL/MariaDB.
  */
@@ -123,6 +125,26 @@ final class PdoStore implements Store
                 $statement->execute([$hour, Text::cut((string) $key, 191), (int) $n]);
             }
         });
+    }
+
+    public function existingKeys(array $keys): array
+    {
+        if ($keys === []) {
+            return [];
+        }
+        $statement = $this->pdo->prepare('SELECT k FROM ' . $this->hitsTable . ' WHERE k IN ('
+            . implode(', ', array_fill(0, count($keys), '?')) . ')');
+        $statement->execute(array_values($keys));
+        return array_map('strval', $statement->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    public function intakeKeysCount(int $hour, string $prefix): int
+    {
+        // Сравнение начала строки вместо LIKE: одинаково в SQLite и MySQL, без особых символов.
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM ' . $this->intakeTable
+            . ' WHERE hr = ? AND SUBSTR(k, 1, ' . strlen($prefix) . ') = ?');
+        $statement->execute([$hour, $prefix]);
+        return (int) $statement->fetchColumn();
     }
 
     public function intakeCount(int $hour, string $key): int

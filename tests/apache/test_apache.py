@@ -73,7 +73,9 @@ def main():
 
     status, headers, js = request(f'{base}/load.php')
     check(status == 200 and 'javascript' in (headers.get('Content-Type') or ''), f'load.php отдаёт скрипт ({status})')
-    check('"endpoint":"//' in js and '/receive.php"' in js, 'в скрипте адрес приёма')
+    check('"endpoint":"receive.php"' in js, 'в скрипте адрес приёма — рядом со скриптом')
+    status, _, js_evil = request(f'{base}/load.php', headers={'Host': 'attacker.example'})
+    check('attacker.example' not in js_evil, 'чужой заголовок Host не попадает в скрипт')
 
     view = json.dumps({'v': 1, 'p': '/ceny', 'm': 'b', 'u': ['yandex', 'cpc', 'test', '', ''], 'e': [['view', 'entry'], ['phone', '1234']]})
     status, _, _ = request(f'{base}/receive.php', data=view.encode('utf-8'), headers={'Origin': 'https://example.test', 'Content-Type': 'text/plain'})
@@ -90,7 +92,10 @@ def main():
     check(request(f'{base}/export.php?key=wrong')[0] == 403, 'выгрузка без верного ключа закрыта')
 
     if not args.no_htaccess:
-        for path in ('config.php', 'config.sample.php', 'bootstrap.php', 'core/Config.php', 'core/autoload.php', 'data/', 'data/.htaccess'):
+        for copy in ('config.php.bak', 'config.php~', 'config.old.php'):
+            (folder / copy).write_text('<?php return [];', encoding='utf-8')
+        for path in ('config.php', 'config.sample.php', 'bootstrap.php', 'core/Config.php', 'core/autoload.php', 'data/', 'data/.htaccess',
+                     'config.php.bak', 'config.php~', 'config.old.php'):
             status = request(f'{base}/{path}')[0]
             check(status == 403, f'{path} закрыт от скачивания ({status})')
         if args.db == 'sqlite':

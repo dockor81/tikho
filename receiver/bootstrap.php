@@ -21,6 +21,7 @@ require_once __DIR__ . '/core/autoload.php';
 final class App
 {
     private const PLACEHOLDER = 'ЗАМЕНИТЕ';
+    private const MIN_KEY = 24;
 
     private const SITE_DEFAULTS = [
         'database' => ['type' => 'sqlite', 'file' => __DIR__ . '/data/tikho.sqlite'],
@@ -43,9 +44,10 @@ final class App
             throw new SetupError('config.php должен возвращать массив настроек, как в config.sample.php.');
         }
         $values += self::SITE_DEFAULTS;
-        // Ключи-заглушки из образца известны всем — с ними приём по ключу и выгрузка не работают.
+        // Ключи-заглушки из образца известны всем, а короткие легко подобрать — с ними приём по ключу и выгрузка не работают.
         foreach (['test_key', 'export_key'] as $key) {
-            if (!is_string($values[$key] ?? null) || strpos($values[$key], self::PLACEHOLDER) !== false) {
+            if (!is_string($values[$key] ?? null) || strpos($values[$key], self::PLACEHOLDER) !== false
+                || strlen(trim($values[$key])) < self::MIN_KEY) {
                 $values[$key] = '';
             }
         }
@@ -128,7 +130,8 @@ final class App
             return;
         }
         $config = array_filter([
-            'endpoint' => self::publicUrl($settings, 'receive.php'),
+            // Без public_url — относительный адрес: скрипт найдёт receive.php рядом с собой (а не по заголовку Host).
+            'endpoint' => trim((string) $settings['public_url']) !== '' ? self::publicUrl($settings, 'receive.php') : 'receive.php',
             'ignore' => (string) $settings['ignore'],
             'forms' => (string) $settings['forms'],
             'thanks' => (string) $settings['thanks'],
@@ -182,21 +185,18 @@ final class App
         try {
             $settings = self::settings();
         } catch (SetupError $e) {
-            $page->setup($e->getMessage(), self::checks(null));
+            $page->setup($e->getMessage(), self::checks(null, false));
             return;
         }
         $config = self::config($settings);
         if ($config->exportKey() === '' || $config->testKey() === '') {
-            $page->setup('Задайте в config.php два разных ключа — test_key и export_key. Готовые случайные: '
-                . Config::newKey() . ' и ' . Config::newKey() . '.', self::checks($settings));
+            $page->setup('Задайте в config.php два разных ключа — test_key и export_key, не короче 24 символов. Готовые случайные: '
+                . Config::newKey() . ' и ' . Config::newKey() . '.', self::checks($settings, false));
             return;
         }
         $key = self::requestKey();
         if (!$config->isExportKey($key)) {
-            if ($key !== '') {
-                sleep(1); // перебор ключа — медленно
-            }
-            $page->login($key !== '');
+            $page->login($key !== ''); // ключ из 32 случайных символов перебором не подобрать — задержка не нужна
             return;
         }
         try {
@@ -239,7 +239,7 @@ final class App
      * @param array<string, mixed>|null $settings
      * @return list<array{0: bool, 1: string}> [в порядке ли, текст]
      */
-    public static function checks(?array $settings): array
+    public static function checks(?array $settings, bool $detailed = true): array
     {
         $checks = [
             [PHP_VERSION_ID >= 70400, 'PHP ' . PHP_VERSION . (PHP_VERSION_ID >= 70400 ? '' : ' — нужен 7.4 или новее')],
@@ -251,7 +251,7 @@ final class App
             if (($db['type'] ?? 'sqlite') === 'sqlite') {
                 $file = (string) ($db['file'] ?? '');
                 $dir = dirname($file);
-                $checks[] = [is_dir($dir) && is_writable($dir), 'Папка базы доступна на запись: ' . $dir];
+                $checks[] = [is_dir($dir) && is_writable($dir), 'Папка базы доступна на запись' . ($detailed ? ': ' . $dir : '')];
                 $inside = strpos(realpath($dir) ?: $dir, __DIR__) === 0;
                 if ($inside && stripos((string) ($_SERVER['SERVER_SOFTWARE'] ?? ''), 'apache') === false) {
                     $checks[] = [false, 'База лежит в папке приёмника, а сервер не Apache: закройте папку data от скачивания (см. README) или перенесите базу вне папки сайта'];
@@ -389,7 +389,7 @@ final class Page
                 $rows[] = [$date($day), $v['in'], $v['ok'], $v['bot'], $v['wd'], $v['other'], $v['via_f'], $v['limit']];
             }
         }
-        $this->table(['Дата', 'Дошло', 'Записано', 'Роботы', 'Автоматические браузеры', 'Прочие отказы', 'Запасным способом', 'Сверх лимита'], $rows);
+        $this->table(['Дата', 'Дошло', 'Записано', 'Роботы', 'Автоматические браузеры', 'Прочие отказы', 'Запасным способом', 'Сведено в «другое»'], $rows);
 
         echo '<h2>Выгрузка</h2><p>JSON для дашборда и таблиц: <code>export.php?from=ГГГГ-ММ-ДД&amp;to=ГГГГ-ММ-ДД</code>, ключ — в заголовке <code>X-Tikho-Key</code>. '
             . '<code>format=summary</code> — короткая сводка, <code>test=1</code> — с проверочными.</p>';

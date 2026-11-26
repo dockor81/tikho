@@ -202,7 +202,7 @@ class TikhoReceiver(unittest.TestCase):
         status, headers, js = self.fetch('/load.php')
         self.assertEqual(headers['Content-Type'], 'application/javascript; charset=utf-8')
         self.assertEqual(headers['Cache-Control'], 'public, max-age=300')
-        self.assertIn('"endpoint":"//127.0.0.1:', js)
+        self.assertIn('"endpoint":"receive.php"', js, 'адрес приёма — рядом со скриптом, не из заголовка Host')
         self.assertIn('"thanks":"/spasibo"', js)
 
     def test_foreign_site_is_rejected(self):

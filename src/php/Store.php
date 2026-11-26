@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tikho;
 
+defined('TIKHO_CORE') || exit;
+
 /**
  * Хранилище. В нём нет записей о посетителях — только счётчики «сколько» по часам.
  *
@@ -30,6 +32,17 @@ interface Store
      * @param array<string, int> $counts ключ → сколько
      */
     public function addIntake(int $hour, array $counts): void;
+
+    /**
+     * Какие из ключей строк (Row::key) уже есть в базе.
+     *
+     * @param list<string> $keys
+     * @return list<string>
+     */
+    public function existingKeys(array $keys): array;
+
+    /** Сколько разных ключей учёта приёма с этим началом (например, «bot:») за час. */
+    public function intakeKeysCount(int $hour, string $prefix): int;
 
     /** Значение одного счётчика учёта приёма за час (0, если его нет). */
     public function intakeCount(int $hour, string $key): int;

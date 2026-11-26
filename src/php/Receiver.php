@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tikho;
 
+defined('TIKHO_CORE') || exit;
+
 /**
  * Приём отправок со страниц. Не зависит от WordPress и веб-сервера:
  * оболочка передаёт тело запроса и два заголовка, а получает HTTP-код ответа.
@@ -24,14 +26,28 @@ namespace Tikho;
  *   json      — тело не разобрать;
  *   noev      — ни одного допустимого события;
  *   cap       — событий в отправке больше лимита, лишние отброшены (отправка записана);
- *   limit     — превышен лимит событий в час на сайт (защита от накрутки);
+ *   rows      — создано новых строк счётчиков;
+ *   limit     — событий, сведённых в «(другое)»: потолок новых строк в час исчерпан (защита от накрутки);
  *   dberr     — ошибка записи в базу.
  *
  * Отправки с верным проверочным ключом учитываются с приставкой test: (test:in, test:ok, test:ev…),
  * чтобы проверка не смешивалась с рабочими цифрами и удалялась вместе с проверочными данными.
+ *
+ * Защита от накрутки без IP-адресов:
+ *   — потолок новых строк в час (max_new_rows): повторы уже известных строк считаются всегда, поэтому
+ *     настоящие посетители не теряются, а новые значения сверх потолка сводятся в «(другое)»;
+ *   — не больше DYNAMIC_KEYS разных имён роботов (bot:…) и страниц автоматических браузеров (wdp:…) в час,
+ *     остальные — в bot:other и wdp:other.
  */
 final class Receiver
 {
+    /** Сколько разных bot:… и wdp:… учитывается за час. */
+    public const DYNAMIC_KEYS = 20;
+    /** Значение, в которое сводятся новые строки сверх потолка. */
+    public const OTHER = '(другое)';
+    /** События с короткими постоянными значениями — их значения не сводятся (вход, прокрутка, время, мессенджер). */
+    private const KEEP_VALUE = ['view', 's25', 's50', 's75', 's100', 'time', 'email', 'messenger'];
+
     private Config $config;
     private Store $store;
 
@@ -54,6 +70,7 @@ final class Receiver
         $counts = ['in' => 1];
         $test = false;
         $status = $this->process($body, $userAgent, $origin, $hour, $counts, $test);
+        $counts = $this->capDynamicKeys($hour, $counts);
         if ($test) {
             $prefixed = [];
             foreach ($counts as $key => $n) {
@@ -133,29 +150,104 @@ final class Receiver
         }
 
         $events = count($batch->events);
-        $limit = $config->maxPerHour();
-        if ($limit > 0) {
-            try {
-                $already = $this->store->intakeCount($hour, 'ev');
-            } catch (\Throwable $e) {
-                $already = 0;
-            }
-            if ($already + $events > $limit) {
-                $counts['limit'] = 1;
-                return 429;
-            }
-        }
-
         try {
-            $this->store->addHits($this->rows($batch, $userAgent, $hour, $test));
+            [$rows, $created, $collapsed] = $this->applyRowBudget($hour, $this->rows($batch, $userAgent, $hour, $test));
+            $this->store->addHits($rows);
         } catch (\Throwable $e) {
             $counts['dberr'] = 1;
             return 500;
+        }
+        if ($created > 0) {
+            $counts['rows'] = $created;
+        }
+        if ($collapsed > 0) {
+            $counts['limit'] = $collapsed;
         }
         $counts['ok'] = 1;
         $counts['ev'] = $events;
         $counts['via_' . $batch->method] = 1;
         return 204;
+    }
+
+    /**
+     * Потолок новых строк в час: известные строки проходят всегда, новые — пока есть место,
+     * остальные сводятся в «(другое)» (и считаются в учёте приёма как limit).
+     *
+     * @param list<array<string, int|string>> $rows
+     * @return array{0: list<array<string, int|string>>, 1: int, 2: int} строки, создано новых, сведено событий
+     */
+    private function applyRowBudget(int $hour, array $rows): array
+    {
+        $budget = $this->config->maxNewRows();
+        if ($budget <= 0 || $rows === []) {
+            return [$rows, 0, 0];
+        }
+        $keys = array_map([Row::class, 'key'], $rows);
+        $existing = array_flip($this->store->existingKeys(array_values(array_unique($keys))));
+        $used = $this->store->intakeCount($hour, 'rows');
+        $created = 0;
+        $collapsed = 0;
+        $out = [];
+        foreach ($rows as $i => $row) {
+            if (isset($existing[$keys[$i]])) {
+                $out[] = $row;
+            } elseif ($used + $created < $budget) {
+                $created++;
+                $out[] = $row;
+            } else {
+                $collapsed += (int) $row['n'];
+                $out[] = self::collapse($row);
+            }
+        }
+        return [$out, $created, $collapsed];
+    }
+
+    /**
+     * Строка сверх потолка: всё, что накрутчик может менять бесконечно, — в «(другое)».
+     * Канал и вид события остаются: по ним видно, что сведено.
+     *
+     * @param array<string, int|string> $row
+     * @return array<string, int|string>
+     */
+    private static function collapse(array $row): array
+    {
+        foreach (['page', 'src', 'us', 'um', 'uc', 'uco', 'ut', 'dev', 'os', 'br'] as $column) {
+            $row[$column] = self::OTHER;
+        }
+        if (!in_array($row['ev'], Batch::BUILT_IN, true)) {
+            $row['ev'] = self::OTHER;
+        }
+        if (!in_array($row['ev'], self::KEEP_VALUE, true)) {
+            $row['val'] = self::OTHER;
+        }
+        return $row;
+    }
+
+    /**
+     * Имена роботов и страницы автоматических браузеров приходят из запроса — их число за час ограничено.
+     *
+     * @param array<string, int> $counts
+     * @return array<string, int>
+     */
+    private function capDynamicKeys(int $hour, array $counts): array
+    {
+        $out = [];
+        foreach ($counts as $key => $n) {
+            foreach (['bot:', 'wdp:'] as $prefix) {
+                if (strpos((string) $key, $prefix) === 0 && $key !== $prefix . 'other') {
+                    try {
+                        if ($this->store->intakeCount($hour, (string) $key) === 0
+                            && $this->store->intakeKeysCount($hour, $prefix) >= self::DYNAMIC_KEYS) {
+                            $key = $prefix . 'other';
+                        }
+                    } catch (\Throwable $e) {
+                        $key = $prefix . 'other';
+                    }
+                }
+            }
+            $out[$key] = ($out[$key] ?? 0) + $n;
+        }
+        return $out;
     }
 
     private function originAllowed(string $origin): bool

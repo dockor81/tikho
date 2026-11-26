@@ -16,6 +16,7 @@ tikhoCopyTree($root . '/wordpress', $plugin);
 tikhoCopyTree($root . '/src/php', $plugin . '/core');
 mkdir($plugin . '/assets', 0755, true);
 $script = tikhoScript($root, $plugin . '/assets/tikho.js');
+file_put_contents($plugin . '/core/.htaccess', "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
 copy($root . '/LICENSE', $plugin . '/LICENSE');
 
 $count = tikhoZip($plugin, $root . "/build/tikho-$version.zip");

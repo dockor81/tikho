@@ -78,7 +78,7 @@ final class Admin
             Settings::save([
                 'timezone' => sanitize_text_field($post['timezone'] ?? ''),
                 'retention_days' => absint($post['retention_days'] ?? 0),
-                'max_per_hour' => absint($post['max_per_hour'] ?? 0),
+                'max_new_rows' => absint($post['max_new_rows'] ?? 0),
                 'exclude_staff' => !empty($post['exclude_staff']),
                 'forms' => $forms === 'none' ? 'none' : ($forms === 'selector' ? sanitize_text_field($post['forms_selector'] ?? '') : ''),
                 'ignore' => sanitize_text_field($post['ignore'] ?? ''),
@@ -203,7 +203,7 @@ final class Admin
                 $rows[] = [$date($day), $v['in'], $v['ok'], $v['bot'], $v['wd'], $v['other'], $v['via_f'], $v['limit']];
             }
         }
-        self::table(['Дата', 'Дошло', 'Записано', 'Роботы', 'Автоматические браузеры', 'Прочие отказы', 'Запасным способом', 'Сверх лимита'], $rows);
+        self::table(['Дата', 'Дошло', 'Записано', 'Роботы', 'Автоматические браузеры', 'Прочие отказы', 'Запасным способом', 'Сведено в «другое»'], $rows);
     }
 
     /** @param array<string, mixed> $s */
@@ -222,7 +222,7 @@ final class Admin
         }
         self::row('Часовой пояс отчётов', '<select name="timezone">' . $options . '</select>');
         self::row('Срок хранения', '<input type="number" min="1" max="3650" name="retention_days" value="' . esc_attr((string) $s['retention_days']) . '" class="small-text"> дней — более старые данные удаляются раз в сутки');
-        self::row('Защита от накрутки', '<input type="number" min="0" name="max_per_hour" value="' . esc_attr((string) $s['max_per_hour']) . '" class="regular-text"> событий в час на весь сайт, 0 — без ограничения');
+        self::row('Защита от накрутки', '<input type="number" min="0" name="max_new_rows" value="' . esc_attr((string) $s['max_new_rows']) . '" class="regular-text"> новых строк в час<p class="description">Повторы уже известных страниц, каналов и меток считаются всегда. Новые значения сверх этого числа сводятся в «(другое)» — так накрутка не раздует базу и не остановит учёт. 0 — без ограничения.</p>');
         self::row('Сотрудники сайта', self::checkbox('exclude_staff', $s['exclude_staff'], 'Не считать тех, кто может редактировать записи (по проверочной ссылке — считаются как проверка)'));
 
         $formsMode = $s['forms'] === 'none' ? 'none' : ($s['forms'] === '' ? 'all' : 'selector');
