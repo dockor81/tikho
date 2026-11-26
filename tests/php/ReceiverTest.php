@@ -221,6 +221,21 @@ return [
         }
     },
 
+    'номера кампаний в метках рекламы остаются, в метках рассылок — скрываются' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $receiver = new Receiver(config(), $store);
+            $t = moment();
+            $receiver->handle(body(['p' => '/', 'u' => ['yandex', 'cpc', '1234567', '16123456789', 'kran 80000000000'], 'e' => [['view', 'entry']]]), CHROME_WINDOWS, '', $t);
+            $receiver->handle(body(['p' => '/', 'u' => ['sender', 'email', 'noyabr', 'sub1234567', ''], 'e' => [['view', 'entry']]]), CHROME_WINDOWS, '', $t);
+            $byChannel = [];
+            foreach (hitsOf($store) as $r) {
+                $byChannel[$r['ch']] = [$r['uc'], $r['uco'], $r['ut']];
+            }
+            same(['1234567', '16123456789', 'kran (скрыто)'], $byChannel['ad'], "$driver: реклама — номера остались, телефон скрыт");
+            same(['noyabr', 'sub(скрыто)', ''], $byChannel['email'], "$driver: рассылка — ID подписчика скрыт");
+        }
+    },
+
     'потолок новых строк: повторы считаются всегда, новое сверх потолка — в «(другое)»' => function (): void {
         foreach (stores() as $driver => $store) {
             $receiver = new Receiver(config(['max_new_rows' => 2]), $store);

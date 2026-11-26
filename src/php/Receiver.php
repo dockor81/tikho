@@ -272,16 +272,23 @@ final class Receiver
     private function rows(Batch $batch, string $userAgent, int $hour, bool $test): array
     {
         $channel = Channel::detect($batch->utm, $batch->referrer, $batch->inner, $batch->adClick);
+        $utm = $batch->utm;
+        if ($channel === Channel::EMAIL) {
+            // В метках рассылок длинный номер — обычно ID подписчика, а не номер кампании.
+            $utm = array_map(static function (string $value): string {
+                return Text::mask($value);
+            }, $utm);
+        }
         $base = [
             'hr' => $hour,
             'page' => $batch->page,
             'ch' => $channel,
             'src' => in_array($channel, [Channel::DIRECT, Channel::INTERNAL], true) ? '' : $batch->referrer,
-            'us' => $batch->utm[0],
-            'um' => $batch->utm[1],
-            'uc' => $batch->utm[2],
-            'uco' => $batch->utm[3],
-            'ut' => $batch->utm[4],
+            'us' => $utm[0],
+            'um' => $utm[1],
+            'uc' => $utm[2],
+            'uco' => $utm[3],
+            'ut' => $utm[4],
             'dev' => Agent::device($userAgent),
             'os' => Agent::os($userAgent),
             'br' => Agent::browser($userAgent),

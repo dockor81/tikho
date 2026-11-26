@@ -64,7 +64,8 @@ final class Batch
         if (isset($data['u']) && is_array($data['u'])) {
             for ($i = 0; $i < 5; $i++) {
                 $value = $data['u'][$i] ?? '';
-                $b->utm[$i] = is_string($value) ? Text::mask(Text::clean($value, 100)) : '';
+                // Номера кампаний и объявлений остаются; для рассылок длинные номера скрывает Receiver.
+                $b->utm[$i] = is_string($value) ? Text::mask(Text::clean($value, 100), true) : '';
             }
         }
 

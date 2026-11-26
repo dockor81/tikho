@@ -66,6 +66,13 @@ return [
         same('/blog/2026-11-25-novost', $mask('/blog/2026-11-25-novost'), 'дата остаётся');
         same('/order/(скрыто)', $mask('/order/550e8400-e29b-41d4-a716-446655440000'), 'UUID');
         same('client_48213', $mask('client_48213'), 'короткий номер остаётся');
+        // Метки рекламы: номера кампаний и объявлений остаются, телефоны — нет.
+        same('1234567', Text::mask('1234567', true), 'номер кампании');
+        same('16123456789', Text::mask('16123456789', true), 'номер объявления, 11 цифр');
+        same('(скрыто)', Text::mask('89001234567', true), 'телефон 11 цифр с 8');
+        same('(скрыто)', Text::mask('7 (900) 000-12-34', true), 'телефон с 7 и разделителями');
+        same('(скрыто)', Text::mask('+7 900 000 12 34', true), 'телефон с плюсом');
+        same('(скрыто)', Text::mask('ivan@mail.ru', true), 'e-mail скрывается всегда');
 
         $b = Batch::fromArray([
             'p' => '/lk/ivan@mail.ru/zakaz',
@@ -73,7 +80,7 @@ return [
             'e' => [['view'], ['download', 'schet-1234567.pdf'], ['callback', 'tel 70000000000'], ['phone', '4567']],
         ], 50, true);
         same('/lk/(скрыто)/zakaz', $b->page, 'адрес страницы');
-        same(['rassylka', 'email', 'noyabr', '(скрыто)', 'id(скрыто)'], $b->utm, 'метки рассылки');
+        same(['rassylka', 'email', 'noyabr', '(скрыто)', 'id1234567'], $b->utm, 'e-mail скрыт; номера в метках скрывает приём только для рассылок');
         same([['view', ''], ['download', 'schet-(скрыто).pdf'], ['callback', 'tel (скрыто)'], ['phone', '4567']], $b->events);
     },
 
