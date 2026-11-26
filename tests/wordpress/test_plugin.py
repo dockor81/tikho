@@ -420,6 +420,7 @@ require_once ABSPATH . 'wp-settings.php';
         page = self.page()
         page.goto(self.base + '/')
         self.wait_until(lambda: ('view', 'entry') in self.events(), 'визит для проверки скриптом скилла')
+        self.wait_until(lambda: self.intake().get('ok') == 1, 'учёт приёма: записано')  # пишется сразу после просмотра
         env = {k: v for k, v in os.environ.items() if k != 'TIKHO_EXPORT_KEY'}
         env['TIKHO_EXPORT_KEY'] = self.initial['settings']['export_key']
         result = subprocess.run([sys.executable, '-I', str(ROOT / 'skills' / 'tikho' / 'scripts' / 'tikho_check.py'),
