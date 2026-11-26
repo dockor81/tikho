@@ -55,7 +55,7 @@ final class Admin
             . '<p>На сайте работает счётчик посещаемости tikho. Он ведёт обезличенный учёт без cookie и идентификаторов: '
             . 'не сохраняет IP-адрес, строку браузера и содержимое форм. Сохраняются только обобщённые сведения с точностью до часа: '
             . 'адрес страницы без параметров, источник перехода (домен сайта и UTM-метки), тип устройства, операционная система и браузер '
-            . 'одним словом, событие — просмотр, прокрутка, время на странице, звонок, заявка, переход в мессенджер, скачивание файла.</p>'
+            . 'одним словом, событие — просмотр, прокрутка, время на странице, звонок, заявка, переход в мессенджер или на почту, скачивание файла, другие действия, которые отмечает сайт.</p>'
             . '<p>Чтобы обращения на следующих страницах относились к тому же источнику, браузер хранит источник перехода в памяти вкладки '
             . 'до её закрытия. Сведения хранятся ' . $days . ' дней и используются только для статистики посещаемости сайта.</p>';
         wp_add_privacy_policy_content('tikho', wp_kses_post($text));
@@ -162,10 +162,10 @@ final class Admin
             echo '<p>Что набрала проверка за 14 дней (в цифрах ниже её нет):</p>';
             self::table(['Проверка', 'Сколько'], $lines);
             echo '<p></p>';
+            self::formStart('purge_test', 'display:inline-block;margin-right:8px', 'Удалить проверочные данные? Рабочие цифры не изменятся.');
+            submit_button('Удалить проверочные данные', 'secondary', 'submit', false);
+            echo '</form>';
         }
-        self::formStart('purge_test', 'display:inline-block;margin-right:8px');
-        submit_button('Удалить проверочные данные', 'secondary', 'submit', false);
-        echo '</form>';
     }
 
     private static function renderNumbers(Config $config): void
@@ -271,9 +271,10 @@ final class Admin
         echo '</form>';
     }
 
-    private static function formStart(string $do, string $style = ''): void
+    private static function formStart(string $do, string $style = '', string $confirm = ''): void
     {
-        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"' . ($style !== '' ? ' style="' . esc_attr($style) . '"' : '') . '>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"' . ($style !== '' ? ' style="' . esc_attr($style) . '"' : '')
+            . ($confirm !== '' ? ' onsubmit="return confirm(' . esc_attr((string) wp_json_encode($confirm)) . ')"' : '') . '>';
         wp_nonce_field(self::ACTION);
         echo '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="do" value="' . esc_attr($do) . '">';
     }

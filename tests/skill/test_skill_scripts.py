@@ -7,6 +7,7 @@
 
 import base64
 import datetime as dt
+import importlib.util
 import json
 import os
 import shutil
@@ -136,6 +137,8 @@ $r->handle('{{}}', 'YandexBot/3.0', '', $at('{cls.day2}', 10));
         (site / 'index.html').write_text(
             f'<!doctype html><html><head><meta charset="utf-8"><script src="//127.0.0.1:{cls.rport}/load.php" defer></script></head>'
             '<body><a href="tel:+79000000000">Позвонить</a></body></html>', encoding='utf-8')
+        (site / 'bez-schetchika.html').write_text('<!doctype html><html><head><meta charset="utf-8"></head><body>Страница без кода</body></html>',
+                                                   encoding='utf-8')
         wp = site / 'wp'
         wp.mkdir()
         (wp / 'index.html').write_text(
@@ -217,6 +220,21 @@ $r->handle('{{}}', 'YandexBot/3.0', '', $at('{cls.day2}', 10));
         code, out = self.run_script('tikho_check.py', '--site', self.receiver_url, '--path', '/config.sample.php')
         self.assertEqual(code, 1)
 
+    def test_page_without_script_is_reported(self):
+        code, out = self.run_script('tikho_check.py', '--site', self.site_url, '--path', '/bez-schetchika.html',
+                                    '--export', self.receiver_url + '/export.php', TIKHO_EXPORT_KEY=EXPORT_KEY)
+        self.assertIn('✗ На странице /bez-schetchika.html нет скрипта tikho.', out)
+        self.assertEqual(code, 1)
+
+    def test_time_zone_offsets(self):
+        # WordPress без выбора города задаёт пояс смещением (+03:00) — сверка не должна на нём падать.
+        spec = importlib.util.spec_from_file_location('metrika_compare', SCRIPTS / 'metrika_compare.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.to_zone('2026-11-12 12:00:00', 'Asia/Yekaterinburg', '+03:00'), '2026-11-12 10:00')
+        self.assertEqual(module.to_zone('2026-11-12 12:00:00', 'Europe/Moscow', 'UTC+3'), '2026-11-12 12:00')
+        self.assertEqual(module.to_zone('2026-11-12 12:00:00', 'Europe/Moscow', 'Нет/Такого'), '2026-11-12 12:00')
+
     def test_zz_check_live(self):  # последней: добавляет проверочные отправки в учёт приёма
         try:
             import playwright  # noqa: F401
@@ -226,7 +244,7 @@ $r->handle('{{}}', 'YandexBot/3.0', '', $at('{cls.day2}', 10));
                                     TIKHO_EXPORT_KEY=EXPORT_KEY, TIKHO_TEST_KEY=TEST_KEY)
         self.assertIn('Живая проверка: отправок', out)
         self.assertIn('ответы приёмника [204]', out)
-        self.assertIn('проверочный просмотр появился в выгрузке', out)
+        self.assertIn('приёмник записал отправку как проверку', out)
         code, out = self.run_script('tikho_check.py', '--site', self.site_url, '--export', self.receiver_url + '/export.php',
                                     TIKHO_EXPORT_KEY=EXPORT_KEY)
         self.assertIn('Проверочных отправок:', out, 'проверка видна отдельно от рабочих цифр')
@@ -278,6 +296,16 @@ $r->handle('{{}}', 'YandexBot/3.0', '', $at('{cls.day2}', 10));
         self.assertEqual(code, 2)
         self.assertIn('код 403', out)
 
+
+    def test_zz_check_live_wrong_key(self):  # после живой проверки: неверный ключ — провал, в цифры не попадает
+        try:
+            import playwright  # noqa: F401
+        except ImportError:
+            self.skipTest('нет playwright')
+        code, out = self.run_script('tikho_check.py', '--site', self.site_url, '--live', '--export', self.receiver_url + '/export.php',
+                                    TIKHO_EXPORT_KEY=EXPORT_KEY, TIKHO_TEST_KEY='e' * 32)
+        self.assertIn('ключ TIKHO_TEST_KEY не подошёл', out)
+        self.assertEqual(code, 1)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

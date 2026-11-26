@@ -279,6 +279,7 @@ require_once ABSPATH . 'wp-settings.php';
         text = admin.inner_text('.wrap')
         self.assertIn('Что набрала проверка за 14 дней', text)
         self.assertIn('Реклама — 1', text)
+        admin.once('dialog', lambda dialog: dialog.accept())  # удаление — с подтверждением
         admin.click('text=Удалить проверочные данные')
         admin.wait_for_selector('.notice-success')
         self.assertEqual(self.events(1), {})
@@ -388,6 +389,13 @@ require_once ABSPATH . 'wp-settings.php';
         self.wait_until(lambda: ('view', 'entry') in self.events(), 'визит для выгрузки')
         key = self.initial['settings']['export_key']
         self.assertEqual(self.get('/?rest_route=/tikho/v1/export')[0], 403)
+        with urllib.request.urlopen(urllib.request.Request(self.base + '/?rest_route=/tikho/v1/export&key=' + self.initial['settings']['export_key']
+                                                           )) as response:
+            self.assertIn('"timezone":"Europe/Moscow"', response.read().decode('utf-8'), 'выгрузка — читаемым JSON, без \\/')
+        try:
+            urllib.request.urlopen(self.base + '/?rest_route=/tikho/v1/export')
+        except urllib.error.HTTPError as error:
+            self.assertIn('Нужен ключ выгрузки', error.read().decode('utf-8'), 'ошибка по-русски, без \\u…')
         self.assertEqual(self.get('/?rest_route=/tikho/v1/export&key=wrong')[0], 403)
         status, data = self.get('/?rest_route=/tikho/v1/export&key=' + key)
         self.assertEqual(status, 200)

@@ -103,11 +103,29 @@ def norm_page(path):
     return path or '/'
 
 
+def zone(name):
+    """Часовой пояс по имени (Europe/Moscow) или смещению (+03:00, UTC+3 — так его задаёт WordPress без выбора города)."""
+    name = (name or '').strip()
+    match = re.fullmatch(r'(?:UTC|GMT)?\s*([+-])(\d{1,2})(?::?(\d{2}))?', name, re.I)
+    if match:
+        sign = 1 if match.group(1) == '+' else -1
+        return dt.timezone(sign * dt.timedelta(hours=int(match.group(2)), minutes=int(match.group(3) or 0)))
+    if name.upper() in ('UTC', 'GMT', 'Z'):
+        return dt.timezone.utc
+    if not name or ZoneInfo is None:
+        return None
+    try:
+        return ZoneInfo(name)
+    except Exception:  # неизвестное имя пояса — время не пересчитываем
+        return None
+
+
 def to_zone(hour_text, source_tz, target_tz):
     """'2026-11-12 14:00:00' в поясе источника → 'YYYY-MM-DD HH:00' в поясе tikho."""
     moment = dt.datetime.strptime(hour_text[:16], '%Y-%m-%d %H:%M')
-    if ZoneInfo and source_tz and target_tz and source_tz != target_tz:
-        moment = moment.replace(tzinfo=ZoneInfo(source_tz)).astimezone(ZoneInfo(target_tz))
+    source, target = zone(source_tz), zone(target_tz)
+    if source and target and source_tz != target_tz:
+        moment = moment.replace(tzinfo=source).astimezone(target)
     return moment.strftime('%Y-%m-%d %H:00')
 
 

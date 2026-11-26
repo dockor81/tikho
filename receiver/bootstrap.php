@@ -357,12 +357,15 @@ final class Page
         echo '<p>Первая строка нужна, если код сайта вызывает <code>tikho(\'…\')</code> раньше, чем загрузится счётчик. Без неё такие вызовы дают ошибку.</p>';
         $hosts = $config->allowedHosts();
         if ($hosts !== []) {
-            echo '<p>Проверочная ссылка: <code>' . self::e('https://' . $hosts[0] . '/?tikho_test=' . $config->testKey()) . '</code> — счётчик заработает в этой вкладке до её закрытия, записи будут помечены как проверочные.</p>';
+            echo '<p>Проверочная ссылка: <code>' . self::e('https://' . $hosts[0] . '/?tikho_test=' . $config->testKey()) . '</code> — счётчик заработает в этой вкладке до её закрытия, записи будут помечены как проверочные. '
+                . 'Если сайт открывается по другому адресу (http, порт, зеркало) — подставьте его.</p>';
         }
         echo '<p>Подойдёт любой адрес сайта с <code>?tikho_test=' . self::e($config->testKey()) . '</code>, в том числе вместе с метками: <code>?tikho_test=…&amp;utm_source=test&amp;utm_medium=cpc</code>.</p>';
         if ($testLines !== []) {
             echo '<h2>Что набрала проверка</h2><p>За 14 дней. В цифрах ниже проверочных данных нет.</p>';
             $this->table(['Проверка', 'Сколько'], $testLines);
+            echo '<form method="post" onsubmit="return confirm(\'Удалить проверочные данные? Рабочие цифры не изменятся.\')"><input type="hidden" name="key" value="' . self::e($key) . '">'
+                . '<input type="hidden" name="do" value="purge_test"><button type="submit">Удалить проверочные данные</button></form>';
         }
 
         $date = static function (string $day): string {
@@ -393,8 +396,6 @@ final class Page
 
         echo '<h2>Выгрузка</h2><p>JSON для дашборда и таблиц: <code>export.php?from=ГГГГ-ММ-ДД&amp;to=ГГГГ-ММ-ДД</code>, ключ — в заголовке <code>X-Tikho-Key</code>. '
             . '<code>format=summary</code> — короткая сводка, <code>test=1</code> — с проверочными.</p>';
-        echo '<form method="post"><input type="hidden" name="key" value="' . self::e($key) . '"><input type="hidden" name="do" value="purge_test">'
-            . '<button type="submit">Удалить проверочные данные</button></form>';
         echo '<h2>Проверка установки</h2>';
         $this->checks($checks);
         $this->end();

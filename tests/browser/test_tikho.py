@@ -277,6 +277,16 @@ class TikhoInBrowser(unittest.TestCase):
         self.assertEqual(self.events(), {}, 'в обычную статистику не попало')
         self.assertNotIn('wd', self.intake())
 
+    def test_automated_browser_with_wrong_key_is_not_counted(self):
+        page = self.page(browser=self.robot)
+        page.goto(self.base + '/?tikho_test=staryi-klyuch')
+        page.click('#phone')
+        self.wait_until(lambda: self.intake().get('wd', 0) >= 1, 'автоматический браузер с неверным ключом отсеян')
+        self.leave(page)
+        time.sleep(0.5)
+        self.assertEqual(self.events(), {}, 'в обычную статистику не попало')
+        self.assertEqual(self.events(test=1), {}, 'и в проверку тоже')
+
     def test_bot_user_agent(self):
         page = self.page(user_agent='Mozilla/5.0 (compatible; YandexRenderResourcesBot/1.0; +http://yandex.com/bots)')
         page.goto(self.base + '/')

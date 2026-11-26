@@ -130,13 +130,14 @@ final class Receiver
         }
         $batch = Batch::fromArray($data, $config->maxEvents(), $config->customEvents());
 
-        if ($batch->webdriver) {
+        $test = $config->isTestKey($batch->key);
+        // Автоматический браузер считается только как проверка — с верным ключом.
+        // Без ключа или с неверным он в цифры не попадает.
+        if ($batch->webdriver && !$test) {
             $counts['wd'] = 1;
             $counts['wdp:' . Text::cut($batch->page, 150)] = 1;
             return 204;
         }
-
-        $test = $config->isTestKey($batch->key);
         if ($config->mode() === Config::MODE_TEST && !$test) {
             $counts['notest'] = 1;
             return 403;

@@ -239,6 +239,7 @@ class TikhoReceiver(unittest.TestCase):
         text = report.inner_text('body')
         self.assertIn('Что набрала проверка', text)
         self.assertIn('Отправки', text)
+        report.once('dialog', lambda dialog: dialog.accept())  # удаление — с подтверждением
         report.click('text=Удалить проверочные данные')
         self.assertIn('Проверочные данные удалены', report.inner_text('body'))
         self.assertEqual(self.events(1), {})

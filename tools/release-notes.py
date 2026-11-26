@@ -17,7 +17,7 @@ print(match.group(1).strip())
 print(f"""
 ### Какой архив скачать
 
-- **WordPress** — `tikho-{version}.zip`: «Плагины → Добавить новый → Загрузить плагин».
+- **WordPress** — `tikho-{version}.zip`: «Плагины → Добавить плагин → Загрузить плагин» (в старых версиях WordPress — «Добавить новый»).
 - **Tilda, 1С-Битрикс и другие сайты** — `tikho-receiver-{version}.zip`: папка для хостинга с PHP, инструкция внутри (`README.md`).
 - `SHA256SUMS.txt` — контрольные суммы архивов.
 

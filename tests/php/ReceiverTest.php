@@ -221,6 +221,20 @@ return [
         }
     },
 
+    'автоматический браузер считается только с верным ключом проверки' => function (): void {
+        foreach (stores() as $driver => $store) {
+            $receiver = new Receiver(config(['mode' => 'on']), $store);
+            $t = moment();
+            same(204, $receiver->handle(body(['wd' => 1, 'k' => 'staryi', 'p' => '/', 'e' => [['view', 'entry']]]), CHROME_WINDOWS, '', $t));
+            same([], hitsOf($store, true), "$driver: с неверным ключом — ни в цифры, ни в проверку");
+            same(1, intakeOf($store)['wd'], $driver);
+            same(204, $receiver->handle(body(['wd' => 1, 'k' => 'proverka', 'p' => '/', 'e' => [['view', 'entry']]]), CHROME_WINDOWS, '', $t));
+            $rows = hitsOf($store, true);
+            same([1, 1], [count($rows), $rows[0]['test']], "$driver: с верным ключом — как проверка");
+            same([], hitsOf($store, false), "$driver: в обычных цифрах пусто");
+        }
+    },
+
     'номера кампаний в метках рекламы остаются, в метках рассылок — скрываются' => function (): void {
         foreach (stores() as $driver => $store) {
             $receiver = new Receiver(config(), $store);

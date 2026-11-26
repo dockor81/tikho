@@ -20,6 +20,7 @@ final class Plugin
     {
         add_action('wp_head', [self::class, 'printScript'], 1);
         add_action('rest_api_init', [self::class, 'routes']);
+        add_filter('rest_pre_serve_request', [self::class, 'serveExport'], 10, 3);
         add_action(self::CRON_HOOK, [self::class, 'cleanup']);
         if (is_admin()) {
             Admin::boot();
@@ -164,6 +165,24 @@ final class Plugin
             $data = ['site' => (string) wp_parse_url(home_url(), PHP_URL_HOST), 'mode' => $settings['mode']] + $data;
         }
         return self::noStore(new \WP_REST_Response($data, $status));
+    }
+
+    /**
+     * Выгрузка — читаемым JSON, как у отдельного приёмника: русский текст и адреса без \u0441 и \/.
+     * Заголовки и код ответа WordPress к этому моменту уже отправил.
+     *
+     * @param mixed $served
+     * @param mixed $result
+     * @return mixed
+     */
+    public static function serveExport($served, $result, $request)
+    {
+        if ($served || !($request instanceof \WP_REST_Request) || $request->get_route() !== '/tikho/v1/export'
+            || !($result instanceof \WP_HTTP_Response) || $request->get_param('_jsonp') !== null || $request->get_param('_envelope') !== null) {
+            return $served;
+        }
+        echo wp_json_encode($result->get_data(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON
+        return true;
     }
 
     public static function cleanup(): void

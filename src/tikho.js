@@ -286,6 +286,9 @@
     if (visit.u) data.u = visit.u;
     if (visit.a) data.a = 1;
     if (testKey) data.k = testKey;
+    // Автоматический браузер по проверочной ссылке: приёмник запишет его как проверку,
+    // а с неверным или старым ключом — отсеет, как и без ключа.
+    if (nav.webdriver) data.wd = 1;
     post(data);
   }
 
