@@ -4,7 +4,7 @@ Tags: analytics, statistics, privacy, cookieless, leads
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.1.4
+Stable tag: 1.0.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -45,6 +45,9 @@ tikho не ставит cookie и не использует идентифика
 Нет, только при удалении плагина.
 
 == Changelog ==
+
+= 1.0.0 =
+* Первая публичная версия. Код тот же, что в 0.1.4.
 
 = 0.1.4 =
 * Автоматический браузер с неверным или устаревшим проверочным ключом отсеивается и не попадает в цифры.
