@@ -154,6 +154,18 @@ final class PdoStore implements Store
         return (int) $statement->fetchColumn();
     }
 
+    /**
+     * Ставит служебную отметку, если её ещё нет, одним запросом.
+     * true — отметку поставил именно этот вызов: из одновременных отправок «раз в сутки» сработает только одна.
+     */
+    public function addIntakeOnce(int $hour, string $key): bool
+    {
+        $statement = $this->pdo->prepare(($this->mysql ? 'INSERT IGNORE INTO ' : 'INSERT OR IGNORE INTO ')
+            . $this->intakeTable . ' (hr, k, n) VALUES (?, ?, 1)');
+        $statement->execute([$hour, Text::cut($key, 191)]);
+        return $statement->rowCount() === 1;
+    }
+
     public function hits(int $from, int $to, bool $withTest): array
     {
         $sql = 'SELECT ' . implode(', ', self::COLUMNS) . ', n FROM ' . $this->hitsTable

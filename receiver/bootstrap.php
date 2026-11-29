@@ -14,7 +14,6 @@ use Tikho\Config;
 use Tikho\PdoStore;
 use Tikho\Receiver;
 use Tikho\Report;
-use Tikho\Store;
 
 require_once __DIR__ . '/core/autoload.php';
 
@@ -61,7 +60,7 @@ final class App
     }
 
     /** @param array<string, mixed> $settings */
-    public static function store(array $settings): Store
+    public static function store(array $settings): PdoStore
     {
         $db = is_array($settings['database']) ? $settings['database'] : [];
         $prefix = is_string($db['prefix'] ?? null) ? $db['prefix'] : 'tikho_';
@@ -269,14 +268,14 @@ final class App
         return $checks;
     }
 
-    private static function dailyCleanup(Receiver $receiver, Store $store, int $now): void
+    private static function dailyCleanup(Receiver $receiver, PdoStore $store, int $now): void
     {
         $day = intdiv($now, 86400) * 86400;
         try {
-            if ($store->intakeCount($day, 'cleanup') > 0) {
+            // Проверка и отметка — один запрос: две одновременные отправки не запустят очистку дважды.
+            if (!$store->addIntakeOnce($day, 'cleanup')) {
                 return;
             }
-            $store->addIntake($day, ['cleanup' => 1]);
             $receiver->cleanup($now);
         } catch (\Throwable $e) {
             // Очистка не должна мешать приёму.
