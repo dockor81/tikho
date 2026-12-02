@@ -44,5 +44,6 @@ echo "\n\n";
 foreach ($failed as $failure) {
     echo "ОШИБКА  $failure\n\n";
 }
-echo 'Пройдено: ' . $passed . ', ошибок: ' . count($failed) . ', PHP ' . PHP_VERSION . "\n";
+echo 'Пройдено: ' . $passed . ', ошибок: ' . count($failed) . ', PHP ' . PHP_VERSION
+    . ', SQLite ' . (new PDO('sqlite::memory:'))->getAttribute(PDO::ATTR_SERVER_VERSION) . "\n";
 exit($failed === [] ? 0 : 1);

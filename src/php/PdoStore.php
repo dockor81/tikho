@@ -14,6 +14,8 @@ final class PdoStore implements Store
     private bool $mysql;
     private string $hitsTable;
     private string $intakeTable;
+    /** SQLite до 3.24 (2018 год, встречается на хостингах) не знает INSERT … ON CONFLICT DO UPDATE. */
+    private bool $oldSqlite;
 
     public function __construct(\PDO $pdo, string $prefix = 'tikho_')
     {
@@ -29,6 +31,8 @@ final class PdoStore implements Store
         $this->mysql = $driver === 'mysql';
         $this->hitsTable = $prefix . 'hits';
         $this->intakeTable = $prefix . 'intake';
+        $this->oldSqlite = !$this->mysql
+            && version_compare((string) $pdo->getAttribute(\PDO::ATTR_SERVER_VERSION), '3.24.0', '<');
     }
 
     /** Хранилище в файле SQLite. Папка с файлом должна быть доступна на запись и закрыта от скачивания. */
@@ -90,41 +94,25 @@ final class PdoStore implements Store
 
     public function addHits(array $rows): void
     {
-        if ($rows === []) {
-            return;
-        }
-        $columns = array_merge(['k'], self::COLUMNS, ['n']);
-        $sql = 'INSERT INTO ' . $this->hitsTable . ' (' . implode(', ', $columns) . ') VALUES ('
-            . implode(', ', array_fill(0, count($columns), '?')) . ') '
-            . ($this->mysql ? 'ON DUPLICATE KEY UPDATE n = n + VALUES(n)' : 'ON CONFLICT (k) DO UPDATE SET n = n + excluded.n');
-
-        $this->transaction(function () use ($sql, $rows): void {
-            $statement = $this->pdo->prepare($sql);
-            foreach ($rows as $row) {
-                $values = [Row::key($row)];
-                foreach (self::COLUMNS as $column) {
-                    $values[] = $row[$column] ?? '';
-                }
-                $values[] = (int) ($row['n'] ?? 1);
-                $statement->execute($values);
+        $lines = [];
+        foreach ($rows as $row) {
+            $line = [Row::key($row)];
+            foreach (self::COLUMNS as $column) {
+                $line[] = $row[$column] ?? '';
             }
-        });
+            $line[] = (int) ($row['n'] ?? 1);
+            $lines[] = $line;
+        }
+        $this->add($this->hitsTable, array_merge(['k'], self::COLUMNS, ['n']), 1, $lines);
     }
 
     public function addIntake(int $hour, array $counts): void
     {
-        if ($counts === []) {
-            return;
+        $lines = [];
+        foreach ($counts as $key => $n) {
+            $lines[] = [$hour, Text::cut((string) $key, 191), (int) $n];
         }
-        $sql = 'INSERT INTO ' . $this->intakeTable . ' (hr, k, n) VALUES (?, ?, ?) '
-            . ($this->mysql ? 'ON DUPLICATE KEY UPDATE n = n + VALUES(n)' : 'ON CONFLICT (hr, k) DO UPDATE SET n = n + excluded.n');
-
-        $this->transaction(function () use ($sql, $hour, $counts): void {
-            $statement = $this->pdo->prepare($sql);
-            foreach ($counts as $key => $n) {
-                $statement->execute([$hour, Text::cut((string) $key, 191), (int) $n]);
-            }
-        });
+        $this->add($this->intakeTable, ['hr', 'k', 'n'], 2, $lines);
     }
 
     public function existingKeys(array $keys): array
@@ -231,6 +219,49 @@ final class PdoStore implements Store
     {
         return (int) $this->pdo->exec('DELETE FROM ' . $this->hitsTable . ' WHERE test = 1')
             + (int) $this->pdo->exec('DELETE FROM ' . $this->intakeTable . " WHERE k LIKE 'test:%'");
+    }
+
+    /**
+     * Прибавляет n к строкам таблицы и создаёт строки, которых ещё нет.
+     * В $columns сначала столбцы ключа (их $keySize), последним — n; строки $lines — значения в том же порядке.
+     *
+     * @param list<string> $columns
+     * @param list<list<int|string>> $lines
+     */
+    private function add(string $table, array $columns, int $keySize, array $lines): void
+    {
+        if ($lines === []) {
+            return;
+        }
+        $into = ' INTO ' . $table . ' (' . implode(', ', $columns) . ') VALUES ('
+            . implode(', ', array_fill(0, count($columns), '?')) . ')';
+        $key = array_slice($columns, 0, $keySize);
+
+        if (!$this->oldSqlite) {
+            $sql = 'INSERT' . $into . ($this->mysql
+                ? ' ON DUPLICATE KEY UPDATE n = n + VALUES(n)'
+                : ' ON CONFLICT (' . implode(', ', $key) . ') DO UPDATE SET n = n + excluded.n');
+            $this->transaction(function () use ($sql, $lines): void {
+                $statement = $this->pdo->prepare($sql);
+                foreach ($lines as $values) {
+                    $statement->execute($values);
+                }
+            });
+            return;
+        }
+
+        // Старая SQLite: создаём недостающую строку с нулём, затем прибавляем.
+        // Всё в одной транзакции — другие запросы видят только итог.
+        $update = 'UPDATE ' . $table . ' SET n = n + ? WHERE ' . implode(' = ? AND ', $key) . ' = ?';
+        $this->transaction(function () use ($into, $update, $keySize, $lines): void {
+            $create = $this->pdo->prepare('INSERT OR IGNORE' . $into);
+            $increase = $this->pdo->prepare($update);
+            foreach ($lines as $values) {
+                $n = array_pop($values);
+                $create->execute(array_merge($values, [0]));
+                $increase->execute(array_merge([$n], array_slice($values, 0, $keySize)));
+            }
+        });
     }
 
     private function transaction(callable $work): void

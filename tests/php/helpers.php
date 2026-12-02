@@ -42,12 +42,19 @@ function moment(int $hour = 12, int $minute = 34, int $day = 25): int
 
 /**
  * Хранилища для тестов: SQLite в памяти всегда, MySQL — если задан TIKHO_MYSQL_DSN.
+ * «sqlite-old» — та же SQLite, но запись идёт так, как на SQLite старше 3.24.
  *
  * @return array<string, PdoStore>
  */
 function stores(): array
 {
-    $stores = ['sqlite' => new PdoStore(new \PDO('sqlite::memory:'))];
+    $old = new PdoStore(new \PDO('sqlite::memory:'));
+    $flag = new \ReflectionProperty(PdoStore::class, 'oldSqlite');
+    if (PHP_VERSION_ID < 80100) {
+        $flag->setAccessible(true); // до PHP 8.1 без этого закрытое свойство не изменить
+    }
+    $flag->setValue($old, true);
+    $stores = ['sqlite' => new PdoStore(new \PDO('sqlite::memory:')), 'sqlite-old' => $old];
     $dsn = getenv('TIKHO_MYSQL_DSN');
     if (is_string($dsn) && $dsn !== '') {
         $pdo = new \PDO($dsn, (string) getenv('TIKHO_MYSQL_USER'), (string) getenv('TIKHO_MYSQL_PASSWORD'));

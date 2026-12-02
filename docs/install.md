@@ -17,7 +17,7 @@
 - PDO с драйвером SQLite (`pdo_sqlite`) или MySQL (`pdo_mysql`).
 - Для плагина — WordPress 5.8 или новее. Проверено на WordPress 7.1.
 
-Автотесты проходят на PHP 7.4–8.5, MySQL 8.4 и MariaDB 11.4.
+Автотесты проходят на PHP 7.4–8.5, SQLite 3.22 и новее, MySQL 8.4 и MariaDB 11.4.
 
 ## WordPress
 

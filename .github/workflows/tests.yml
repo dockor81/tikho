@@ -64,6 +64,31 @@ jobs:
           TIKHO_MYSQL_PASSWORD: root
         run: php tests/run.php
 
+  old-sqlite:
+    # На части хостингов стоит SQLite 3.22 (2018 год). Собираем ровно её и подкладываем PHP вместо системной.
+    name: Старая SQLite 3.22
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          extensions: pdo_sqlite
+          coverage: none
+      - name: Сборка SQLite 3.22.0 с sqlite.org
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/sqlite.zip" https://www.sqlite.org/2018/sqlite-amalgamation-3220000.zip
+          echo "0db7cb47613475c5060ce47ad24dc73875cddeda4d13196ab3a98b356326ac72  $RUNNER_TEMP/sqlite.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/sqlite.zip" -d "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/lib"
+          gcc -O1 -fPIC -shared -DSQLITE_ENABLE_COLUMN_METADATA -Wl,-soname,libsqlite3.so.0 \
+            "$RUNNER_TEMP/sqlite-amalgamation-3220000/sqlite3.c" -o "$RUNNER_TEMP/lib/libsqlite3.so.0" -lpthread -ldl -lm
+      - name: Тесты основы на SQLite 3.22
+        run: |
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/lib"
+          php -r '$v = (new PDO("sqlite::memory:"))->getAttribute(PDO::ATTR_SERVER_VERSION); echo "SQLite $v\n"; exit($v === "3.22.0" ? 0 : 1);'
+          php tests/run.php
+
   browser:
     name: Браузер и WordPress
     runs-on: ubuntu-latest

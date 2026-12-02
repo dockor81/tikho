@@ -4,7 +4,7 @@
 Tilda, 1С-Битрикс, MODX, Joomla, OpenCart, обычный HTML.
 Проект и полная документация: https://github.com/dockor81/tikho
 
-Требования: PHP 7.4 или новее, PDO с драйвером SQLite (`pdo_sqlite`) или MySQL (`pdo_mysql`).
+Требования: PHP 7.4 или новее, PDO с драйвером SQLite (`pdo_sqlite`, SQLite 3.22 или новее) или MySQL (`pdo_mysql`).
 Есть на большинстве хостингов.
 
 ## Установка за 10 минут
